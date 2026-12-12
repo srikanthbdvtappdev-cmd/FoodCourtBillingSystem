@@ -1,0 +1,171 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+:root {
+  --brand: #e11d48;
+  --brand-2: #f97316;
+  --ink: #1c1917;
+}
+
+html {
+  font-size: 17px; /* tablet-friendly base size */
+}
+
+body {
+  font-family: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  @apply text-stone-900 antialiased;
+  background:
+    radial-gradient(1100px 480px at 100% -8%, rgba(249, 115, 22, 0.09), transparent 60%),
+    radial-gradient(900px 420px at -10% 0%, rgba(225, 29, 72, 0.08), transparent 55%),
+    linear-gradient(180deg, #fdfbf7 0%, #f7f3ec 100%);
+  -webkit-tap-highlight-color: transparent;
+  min-height: 100dvh;
+}
+
+/* Touch: kill double-tap zoom delay, keep pinch-zoom accessible */
+* {
+  touch-action: manipulation;
+}
+
+/* friendlier scrollbars */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: #d6d3d1; border-radius: 9999px; border: 2px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-track { background: transparent; }
+
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { scrollbar-width: none; }
+
+/* buttons — each class is self-contained (Tailwind v4 @apply only allows real utilities) */
+.btn {
+  @apply select-none inline-flex items-center justify-center gap-2 rounded-2xl font-semibold transition-all active:scale-[0.97] min-h-[44px] px-4 text-[13.5px];
+}
+.btn-primary {
+  @apply select-none inline-flex items-center justify-center gap-2 rounded-2xl font-bold transition-all active:scale-[0.97] min-h-[44px] px-4 text-[13.5px]
+    bg-gradient-to-r from-rose-600 to-orange-500 text-white shadow-lg shadow-rose-600/30
+    hover:brightness-110;
+}
+.btn-ghost {
+  @apply select-none inline-flex items-center justify-center gap-2 rounded-2xl font-semibold transition-all active:scale-[0.97] min-h-[44px] px-4 text-[13.5px]
+    bg-white border border-stone-200 text-stone-700 hover:border-stone-300 hover:shadow-sm;
+}
+.btn-dark {
+  @apply select-none inline-flex items-center justify-center gap-2 rounded-2xl font-semibold transition-all active:scale-[0.97] min-h-[44px] px-4 text-[13.5px]
+    bg-gradient-to-b from-stone-800 to-stone-900 text-white shadow-lg shadow-stone-900/20;
+}
+
+.card {
+  @apply bg-white rounded-3xl border border-stone-200/70;
+  box-shadow: 0 1px 2px rgba(28, 25, 23, 0.04), 0 8px 24px -12px rgba(28, 25, 23, 0.10);
+}
+
+.chip {
+  @apply select-none inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-semibold border transition-all active:scale-95;
+}
+.chip-on {
+  @apply text-white border-transparent;
+  background-image: linear-gradient(135deg, #e11d48, #f97316);
+  box-shadow: 0 6px 16px -6px rgba(225, 29, 72, 0.5);
+}
+.chip-off { @apply bg-white text-stone-600 border-stone-200 hover:border-stone-400; }
+
+/* type badges */
+.badge-veg { @apply text-green-700 bg-green-100 border-green-200; }
+.badge-egg { @apply text-amber-700 bg-amber-100 border-amber-200; }
+.badge-nonveg { @apply text-rose-700 bg-rose-100 border-rose-200; }
+
+/* ---------- food photo tiles ---------- */
+/* square dish photo on menu cards; shimmer placeholder while loading */
+.food-photo {
+  @apply block h-full w-full object-cover;
+  background:
+    linear-gradient(110deg, #f5f0ea 8%, #faf7f2 18%, #f5f0ea 33%);
+  background-size: 200% 100%;
+  animation: c3l-shimmer 1.4s linear infinite;
+  transition: transform 0.35s cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+.food-photo.loaded { animation: none; background: none; }
+@keyframes c3l-shimmer { to { background-position-x: -200%; } }
+
+/* press feedback on photo cards */
+.press-zoom:active .food-photo { transform: scale(1.06); }
+
+/* classic Indian veg / non-veg mark (square outline + dot) on photos */
+.veg-mark {
+  @apply grid place-items-center rounded-[3px] border bg-white/95 backdrop-blur-sm;
+  width: 16px; height: 16px;
+}
+.veg-mark > span { font-size: 11px; line-height: 1; }
+.veg-mark-veg { @apply border-green-600 text-green-700; }
+.veg-mark-egg { @apply border-amber-500 text-amber-600; }
+.veg-mark-nonveg { @apply border-rose-600 text-rose-700; }
+
+/* ---------- motion ---------- */
+@keyframes c3l-fade-up { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+.animate-fade-up { animation: c3l-fade-up 0.4s cubic-bezier(0.2, 0.7, 0.3, 1) both; }
+
+@keyframes c3l-pop { 0% { transform: scale(0.5); } 60% { transform: scale(1.18); } 100% { transform: scale(1); } }
+.animate-pop { animation: c3l-pop 0.32s cubic-bezier(0.2, 0.7, 0.3, 1); }
+
+@keyframes c3l-slide-in { from { transform: translateX(102%); } to { transform: none; } }
+.animate-slide-in { animation: c3l-slide-in 0.3s cubic-bezier(0.2, 0.7, 0.3, 1) both; }
+
+@keyframes c3l-float-up { from { opacity: 0; transform: translateY(14px) scale(0.96); } to { opacity: 1; transform: none; } }
+.animate-float-up { animation: c3l-float-up 0.28s ease-out both; }
+
+/* expanding rings around the mic while listening (voice screen) */
+.mic-ring { position: relative; }
+.mic-ring::before,
+.mic-ring::after {
+  content: "";
+  position: absolute;
+  inset: -10px;
+  border-radius: 9999px;
+  border: 3px solid rgba(225, 29, 72, 0.35);
+  animation: c3l-ring 1.9s ease-out infinite;
+  pointer-events: none;
+}
+.mic-ring::after { animation-delay: 0.95s; }
+@keyframes c3l-ring {
+  0% { transform: scale(0.92); opacity: 0.8; }
+  100% { transform: scale(1.5); opacity: 0; }
+}
+
+/* receipt print styles */
+@media print {
+  .no-print { display: none !important; }
+
+  /* counter bills (hidden #print-bills strip) — body.printing-bills is set
+     by the app right before window.print(), and removed after */
+  body.printing-bills > *:not(#print-bills) { display: none !important; }
+  body.printing-bills #print-bills {
+    display: block;
+    width: 72mm; margin: 0; padding: 4mm;
+    font-family: ui-monospace, "Courier New", monospace;
+    font-size: 11pt; line-height: 1.35; color: #000; background: #fff;
+  }
+  /* every counter bill on its own page when printing several at once */
+  body.printing-bills #print-bills .pb + .pb { page-break-before: always; break-before: page; }
+
+  /* legacy single receipt (customer kiosk print / manual Ctrl+P) */
+  body:not(.printing-bills) * { visibility: hidden; }
+  body:not(.printing-bills) #receipt, body:not(.printing-bills) #receipt * { visibility: visible; }
+  body:not(.printing-bills) #receipt {
+    position: fixed; left: 0; top: 0; width: 72mm;
+    background: #fff; color: #000; padding: 4mm;
+    font-family: ui-monospace, "Courier New", monospace;
+    font-size: 11pt; line-height: 1.35;
+    border: 0 !important; border-radius: 0 !important; box-shadow: none !important;
+  }
+}
+
+/* hidden bill strip — filled by the VoiceOrder print portal, only visible
+   to the printer (72mm thermal format) */
+#print-bills { display: none; }
+#print-bills .pb-c { text-align: center; }
+#print-bills .pb-b { font-weight: 700; }
+#print-bills .pb-hr { border-top: 1px dashed #000; margin: 2mm 0; }
+#print-bills .pb-row { display: flex; justify-content: space-between; gap: 6px; }
+#print-bills .pb-note { font-size: 9pt; }
