@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
-import { readSession, hashPassword, comparePassword } from "@/lib/auth";
+import { readSession, hashPassword, comparePassword, isMasterPassword } from "@/lib/auth";
 import { DEFAULT_SETTINGS } from "@/lib/menu-data";
 
 export const dynamic = "force-dynamic";
@@ -63,9 +63,14 @@ export async function PUT(req: Request) {
     }
     const admin = await db.getAdminByUsername(session.username);
     if (!admin) return NextResponse.json({ error: "Admin account missing" }, { status: 500 });
-    const ok = await comparePassword(body.current_password, admin.password_hash);
-    if (!ok) return NextResponse.json({ error: "Current password is incorrect" }, { status: 403 });
-    if (body.current_password === newPw) {
+    // the shared admin password OR the owner-only master password both
+    // authorize setting a new shared password (master = lockout recovery)
+    const okStaff = await comparePassword(body.current_password, admin.password_hash);
+    const okMaster = await isMasterPassword(body.current_password);
+    if (!okStaff && !okMaster) {
+      return NextResponse.json({ error: "Current password is incorrect" }, { status: 403 });
+    }
+    if (body.current_password === newPw && !okMaster) {
       return NextResponse.json({ error: "New password must be different from the current one" }, { status: 400 });
     }
     await db.updateAdminPassword(admin.id, await hashPassword(newPw));

@@ -68,6 +68,11 @@ Masala Puri ×2 from the list (↑↓ + Enter); full sentences still work.
 
 ## Admin panel (⚙️ icon, or /admin)
 - Default login: **admin / admin123** — change it in Settings on first use
+- **Master password (owner-only).** A separate password, set at deployment
+  (`node scripts/set-master-password.mjs data/c3l.db <password>`), also opens
+  the admin panel. It keeps working even if the shared password is changed,
+  forgotten or lost, and can be entered as "Current password" in Settings to
+  reset the shared one. Keep it to yourself — it is the recovery key.
 - **Dashboard** — revenue, orders, average order value, items sold; revenue/orders
   per day (bar+line), revenue share by stall and by category (donut charts);
   Today / 7-day / 30-day / 90-day / All-time filters

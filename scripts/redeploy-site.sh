@@ -1,48 +1,81 @@
 #!/usr/bin/env bash
 # Rebuild .zcode-site/stage from scratch and redeploy the C3L site.
-# Keeps the SAME admin password (from .zcode-site/admin-password.txt).
-# Usage: bash scripts/redeploy-site.sh
+#
+# Credentials on the live site after a deploy:
+#   - admin password  the SHARED one from admin-password.txt — unless it was
+#                     changed in Settings, in which case the LIVE hash is
+#                     fetched before the deploy and stamped into the fresh
+#                     seed, so the change survives (always attempted; falls
+#                     back through signing-secret session → master password
+#                     → known shared password).
+#   - master password the OWNER-ONLY one from master-password.txt (stable,
+#                     never changeable from the UI) — used after the deploy
+#                     to verify the site, and by the owner as a login that
+#                     works no matter what staff does to the shared password.
+#
+# Secrets live in .zcode-site/ and are backed up to data/deploy-secrets/
+# (survives .zcode-site clears; never packaged into the source zip).
+# Usage:  bash scripts/redeploy-site.sh
+#         C3L_FORCE_DEPLOY=1 bash scripts/redeploy-site.sh   (skip preserve step)
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-PW_FILE=.zcode-site/admin-password.txt
-if [ ! -f "$PW_FILE" ]; then echo "missing $PW_FILE"; exit 1; fi
-PW=$(cat "$PW_FILE")
-
-# Stable session-signing secret: generated once, reused on every deploy so the
-# owner's admin login survives redeploys and instance restarts (the live DB is
-# re-seeded from this stage on every fresh instance, so the secret must ship
-# with it). Without this, every deploy logged the dashboard out with a
-# confusing "Could not load reports" error.
-SECRET_FILE=.zcode-site/auth-secret.txt
-if [ ! -f "$SECRET_FILE" ]; then
-  node -e "console.log(require('crypto').randomBytes(32).toString('hex'))" > "$SECRET_FILE"
-fi
-AUTH_SECRET=$(cat "$SECRET_FILE")
-
-# Guard: the owner can change the admin password in Settings. Deploying seeds
-# the DB with $PW, which would silently revert their change. Abort instead —
-# ask the owner for the new password and save it to $PW_FILE first.
-# Override with C3L_FORCE_DEPLOY=1 (e.g. owner forgot the password and wants a reset).
 SITE_URL="https://c3l-food-court-9bck.zai-ai.site"
-if [ "${C3L_FORCE_DEPLOY:-0}" != "1" ]; then
-  echo "==> check live admin password (protects a password changed in Settings)"
-  LOGIN_CODE=$(curl -s -o /tmp/c3l-live-login.json -w '%{http_code}' --max-time 15 \
-    -X POST "$SITE_URL/api/auth/login" \
-    -H "Content-Type: application/json" \
-    -d "{\"username\":\"admin\",\"password\":\"$PW\"}" || echo "NET")
-  if [ "$LOGIN_CODE" = "401" ]; then
-    echo "!! ABORT — the live site's admin password was CHANGED in Settings and no longer"
-    echo "!! matches $PW_FILE. Deploying now would silently reset it to the launch password."
-    echo "!! Get the new password from the owner, save it to $PW_FILE, then deploy again."
-    echo "!! (Forgot-password reset: put the desired new password in $PW_FILE and run"
-    echo "!!   C3L_FORCE_DEPLOY=1 bash scripts/redeploy-site.sh)"
-    exit 1
-  elif [ "$LOGIN_CODE" != "200" ]; then
-    echo "    (could not verify: HTTP $LOGIN_CODE — continuing; if the password was"
-    echo "     changed recently, deploying will reset it to the launch password)"
+SECRETS_DIR=.zcode-site
+SECRET_BACKUP=data/deploy-secrets
+
+# ---- recover secrets if .zcode-site was cleared ----
+recover() { # recover <filename> <generator-cmd...>
+  local name=$1; shift
+  if [ ! -f "$SECRETS_DIR/$name" ]; then
+    mkdir -p "$SECRETS_DIR"
+    if [ -f "$SECRET_BACKUP/$name" ]; then
+      cp "$SECRET_BACKUP/$name" "$SECRETS_DIR/$name"
+      echo "==> recovered $name from $SECRET_BACKUP"
+    else
+      "$@"
+    fi
+  fi
+}
+
+if [ ! -f "$SECRETS_DIR/admin-password.txt" ] && [ ! -f "$SECRET_BACKUP/admin-password.txt" ]; then
+  echo "missing $SECRETS_DIR/admin-password.txt (and no backup)"; exit 1
+fi
+recover admin-password.txt true
+recover master-password.txt true
+if [ ! -s "$SECRETS_DIR/master-password.txt" ]; then
+  echo "missing $SECRETS_DIR/master-password.txt (and no backup)"; exit 1
+fi
+PW=$(cat "$SECRETS_DIR/admin-password.txt")
+MASTER_PW=$(cat "$SECRETS_DIR/master-password.txt")
+
+if [ ! -f "$SECRETS_DIR/auth-secret.txt" ]; then
+  mkdir -p "$SECRETS_DIR"
+  if [ -f "$SECRET_BACKUP/auth-secret.txt" ]; then
+    cp "$SECRET_BACKUP/auth-secret.txt" "$SECRETS_DIR/auth-secret.txt"
+    echo "==> recovered auth-secret.txt from $SECRET_BACKUP"
+  elif [ -f "$SECRETS_DIR/stage/seed/c3l.db" ]; then
+    # the previous stage seed still carries the stable secret
+    node -e "
+      const { DatabaseSync } = require('node:sqlite');
+      const d = new DatabaseSync('$SECRETS_DIR/stage/seed/c3l.db');
+      const s = d.prepare(\"SELECT value FROM settings WHERE key='auth_secret'\").get();
+      if (!s) process.exit(1);
+      require('fs').writeFileSync('$SECRETS_DIR/auth-secret.txt', s.value);
+      d.close();" && echo "==> recovered auth-secret.txt from the previous stage seed" || true
   fi
 fi
+if [ ! -s "$SECRETS_DIR/auth-secret.txt" ]; then
+  # fresh secret: any admin logged in on the live site is signed out once
+  node -e "console.log(require('crypto').randomBytes(32).toString('hex'))" > "$SECRETS_DIR/auth-secret.txt"
+  echo "==> generated a NEW signing secret (live admin sessions are signed out once)"
+fi
+AUTH_SECRET=$(cat "$SECRETS_DIR/auth-secret.txt")
+
+mkdir -p "$SECRET_BACKUP"
+cp "$SECRETS_DIR/admin-password.txt" "$SECRET_BACKUP/admin-password.txt"
+cp "$SECRETS_DIR/master-password.txt" "$SECRET_BACKUP/master-password.txt"
+cp "$SECRETS_DIR/auth-secret.txt" "$SECRET_BACKUP/auth-secret.txt"
 
 echo "==> production build"
 npm run build >/tmp/c3l-build.log 2>&1 || { tail -20 /tmp/c3l-build.log; exit 1; }
@@ -55,8 +88,35 @@ mkdir -p .zcode-site/stage/seed
 echo "==> seed db (menu + stalls + settings + 60 days of demo sales, is_demo-flagged)"
 C3L_SQLITE_PATH=.zcode-site/stage/seed/c3l.db npx tsx scripts/seed-sqlite.ts --reset --demo >/tmp/c3l-seed.log 2>&1 || { tail /tmp/c3l-seed.log; exit 1; }
 
-echo "==> set admin password (same as before: $PW) + stable session secret"
+echo "==> set admin password + stable session secret + owner-only master password"
 node scripts/set-stage-admin-pw.mjs .zcode-site/stage/seed/c3l.db "$PW" "$AUTH_SECRET" >/dev/null
+node scripts/set-master-password.mjs .zcode-site/stage/seed/c3l.db "$MASTER_PW" >/dev/null
+
+# ---- ALWAYS preserve the live shared-admin password (it may have been changed
+# ---- in Settings). Try signing-secret session, then master, then known pw.
+if [ "${C3L_FORCE_DEPLOY:-0}" != "1" ]; then
+  echo "==> preserve the live admin password (fetch current hash, stamp into the seed)"
+  PRESERVED=""
+  for attempt in "secret" "master" "password"; do
+    case "$attempt" in
+      secret)  ARGS=(--secret "$AUTH_SECRET"); WHAT="signing-secret session" ;;
+      master)  ARGS=(--password "$MASTER_PW"); WHAT="master password" ;;
+      password) ARGS=(--password "$PW");        WHAT="known shared password" ;;
+    esac
+    if node scripts/preserve-live-password.mjs .zcode-site/stage/seed/c3l.db "$SITE_URL" "${ARGS[@]}" >/tmp/c3l-preserve.json 2>/tmp/c3l-preserve-err.json; then
+      PRESERVED="$WHAT"
+      echo "    preserved via $WHAT: $(cat /tmp/c3l-preserve.json)"
+      break
+    else
+      echo "    $WHAT failed: $(node -e "try{const j=JSON.parse(require('fs').readFileSync('/tmp/c3l-preserve-err.json','utf8'));console.log(j.reason)}catch{console.log('unknown')}")"
+    fi
+  done
+  if [ -z "$PRESERVED" ]; then
+    echo "    !! could not read the live password hash — continuing anyway:"
+    echo "    !! the shared password resets to admin-password.txt after this deploy,"
+    echo "    !! and the master password keeps working (owner is never locked out)."
+  fi
+fi
 
 echo "==> copy standalone server + static assets"
 cp -r .next/standalone/. .zcode-site/stage/
@@ -107,3 +167,23 @@ node skills/site-deploy/scripts/zcode-site.mjs check .zcode-site/stage
 
 echo "==> deploy (existing site)"
 node skills/site-deploy/scripts/zcode-site.mjs deploy .zcode-site/stage
+
+# ---- post-deploy verification ----
+echo "==> verify live site"
+sleep 5
+MASTER_LOGIN=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 -X POST "$SITE_URL/api/auth/login" \
+  -H "Content-Type: application/json" -d "{\"username\":\"admin\",\"password\":\"$MASTER_PW\"}" || echo "NET")
+if [ "$MASTER_LOGIN" = "200" ]; then
+  echo "    master password login OK (owner credential verified)"
+else
+  echo "    !! WARNING: master login returned HTTP $MASTER_LOGIN — check $SITE_URL/admin"
+fi
+if [ "${PRESERVED:-}" != "" ]; then
+  echo "    shared admin password was preserved from the live site"
+else
+  SHARED_LOGIN=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 -X POST "$SITE_URL/api/auth/login" \
+    -H "Content-Type: application/json" -d "{\"username\":\"admin\",\"password\":\"$PW\"}" || echo "NET")
+  [ "$SHARED_LOGIN" = "200" ] && echo "    shared admin password OK (admin-password.txt)" \
+    || echo "    !! shared admin password check returned HTTP $SHARED_LOGIN (master still works)"
+fi
+echo "==> done: $SITE_URL"

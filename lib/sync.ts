@@ -295,20 +295,44 @@ export interface SyncStatus {
 
 export async function getSyncStatus(): Promise<SyncStatus> {
   const mode = syncMode();
-  if (mode !== "hybrid") {
-    const url = process.env.SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const url = process.env.SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  // cloud-only mode (app runs directly on Supabase): nothing lives on this device
+  if (mode === "cloud") {
     return {
-      mode, hybrid: false, cloudConfigured: !!(url && key),
-      setupHint: mode === "local"
-        ? "Cloud backup is off. To enable it: create a free Supabase project, run download/supabase-setup.sql in its SQL editor, then set SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY and C3L_SYNC=1 in the environment and restart."
-        : undefined,
+      mode, hybrid: false, cloudConfigured: true,
       lastPushAt: null, lastNightlyAt: null, lastCleanupAt: null, retentionDays: 90, pending: 0,
       localReal: 0, localTotal: 0, cleanedUp: 0, oldestReal: null, dbFile: null, dbSizeBytes: 0, log: [],
     };
   }
-  const l = local();
+
+  // hybrid + plain-local: the local SQLite file is the primary store, so the
+  // Backup tab can always show real device stats (orders, size, oldest order)
+  const db = getDb();
+  if (db.mode !== "sqlite") {
+    return {
+      mode, hybrid: false, cloudConfigured: !!(url && key), retentionDays: 90, pending: 0,
+      lastPushAt: null, lastNightlyAt: null, lastCleanupAt: null,
+      localReal: 0, localTotal: 0, cleanedUp: 0, oldestReal: null, dbFile: null, dbSizeBytes: 0, log: [],
+    };
+  }
+  const l = db as SqliteAdapter;
   const settings = await l.getSettings();
   const stats = l.orderSyncStats();
+
+  if (mode === "local") {
+    return {
+      mode, hybrid: false, cloudConfigured: !!(url && key),
+      setupHint: "Cloud backup is off. To enable it: create a free Supabase project, run download/supabase-setup.sql in its SQL editor, then set SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY and C3L_SYNC=1 in the environment and restart.",
+      lastPushAt: null, lastNightlyAt: null, lastCleanupAt: null,
+      retentionDays: Number(settings.sync_retention_days ?? 90),
+      pending: stats.unsynced,
+      localReal: stats.real, localTotal: stats.total, cleanedUp: 0,
+      oldestReal: stats.oldestReal, dbFile: l.filePath, dbSizeBytes: l.dbFileSizeBytes(),
+      log: l.listSyncLog(12),
+    };
+  }
+
   return {
     mode, hybrid: true, cloudConfigured: true,
     lastPushAt: settings.sync_last_push_at ?? null,

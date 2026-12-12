@@ -148,8 +148,10 @@ export default function SettingsTab({ flash, onLogout }: Props) {
 
           <button disabled={pwBusy} className="btn-dark w-full !text-lg">{pwBusy ? "Updating…" : "Update password"}</button>
           <p className="mt-3 text-xs leading-relaxed text-stone-400">
-            After a maintenance update the password may be restored to the launch one — share the new
-            password with your developer so updates keep it.
+            This is the shared sign-in password. Changes are kept across maintenance updates.
+            A separate owner-only <b>master password</b> also opens this dashboard — it is set at
+            deployment, works even if this password is changed or forgotten, and can be typed into
+            “Current password” above to reset it. Never share the master password.
           </p>
         </form>
 

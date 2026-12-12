@@ -8,6 +8,13 @@ import { getDb } from "./db";
  * Works identically on SQLite demo mode and Supabase (admin_users table).
  *
  * Default seeded credentials: admin / admin123  (change in Admin → Settings).
+ *
+ * MASTER PASSWORD: a separate owner-only credential (bcrypt hash in settings
+ * under master_password_hash, set at deploy time — never in any API response,
+ * never changeable from the UI). It signs into the same admin account and
+ * keeps working no matter what happens to the shared admin password (staff
+ * changed it, forgot it, etc.), so the owner is never locked out. It also
+ * authorizes resetting the shared password from Settings.
  */
 
 export const ADMIN_COOKIE = "c3l_admin";
@@ -32,15 +39,37 @@ async function authSecret(): Promise<string> {
 
 export interface AdminSession { id: number; username: string }
 
+/** The stored master hash, or null when none is configured (local demo dbs). */
+async function masterHash(): Promise<string | null> {
+  const db = getDb();
+  const settings = db.mode === "sqlite"
+    ? await Promise.resolve(db.getSettings())
+    : await db.getSettings();
+  return settings.master_password_hash ?? null;
+}
+
+/** True when `plain` is the owner-only master password. */
+export async function isMasterPassword(plain: string): Promise<boolean> {
+  const hash = await masterHash();
+  if (!hash) return false;
+  return bcrypt.compare(plain, hash);
+}
+
 export async function verifyLogin(username: string, password: string): Promise<AdminSession | null> {
   const db = getDb();
   const admin = db.mode === "sqlite"
     ? await Promise.resolve(db.getAdminByUsername(username))
     : await db.getAdminByUsername(username);
   if (!admin) return null;
-  const ok = await bcrypt.compare(password, admin.password_hash);
-  if (!ok) return null;
-  return { id: admin.id, username: admin.username };
+  // 1. the shared admin password (what staff uses; changeable in Settings)
+  if (await bcrypt.compare(password, admin.password_hash)) {
+    return { id: admin.id, username: admin.username };
+  }
+  // 2. the owner-only master password — unaffected by any Settings change
+  if (await isMasterPassword(password)) {
+    return { id: admin.id, username: admin.username };
+  }
+  return null;
 }
 
 export async function issueSession(session: AdminSession): Promise<string> {

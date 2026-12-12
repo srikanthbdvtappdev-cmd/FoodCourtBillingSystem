@@ -1,0 +1,7 @@
+skills/
+node_modules/
+.zcode-site/
+.next/
+tool-results/
+# local shop database + deploy secrets (admin password, session-signing key)
+data/
