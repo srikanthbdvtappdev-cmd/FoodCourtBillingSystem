@@ -13,6 +13,13 @@ import type { MenuItemView } from "./types";
  * Speech recognition often writes "two" as "to"/"too" — both map to 2 below so
  * the quantity survives. A lone quantity split into its own utterance
  * ("two" [pause] "egg schezwan fried rice") is handled via standaloneQty().
+ *
+ * NEAR-SOUND MATCHING: recognition writes items the way they SOUND, not the
+ * way the board spells them — "mint mojito" comes back as "minute mojito",
+ * "paneer" as "panner", "peri peri" as "pari pari". After the exact pass, a
+ * fuzzy pass re-checks the leftover words against every item name using a
+ * consonant skeleton + edit distance (see fuzzyFind). Matches it finds are
+ * flagged with `fuzzyHeard` so the UI can show what was actually heard.
  */
 
 export interface VoiceMatch {
@@ -21,6 +28,7 @@ export interface VoiceMatch {
   matchedText: string;
   defaultedVariant: boolean; // true when no size word was spoken
   qtyExplicit: boolean;      // true when a number was actually spoken for this item
+  fuzzyHeard?: string;       // set when matched by SOUND, not exact text: what was heard
 }
 
 export interface VoiceParseResult {
@@ -161,6 +169,165 @@ interface RawMatch {
   base: string;
   start: number;
   end: number;
+  fuzzyHeard?: string;
+}
+
+// ==================== near-sound (fuzzy) matching ====================
+
+/** Levenshtein edit distance — words are short, plain O(n·m) is fine. */
+function lev(a: string, b: string): number {
+  if (a === b) return 0;
+  const m = a.length, n = b.length;
+  if (!m) return n;
+  if (!n) return m;
+  let prev = Array.from({ length: n + 1 }, (_, i) => i);
+  for (let i = 1; i <= m; i++) {
+    const cur = [i];
+    for (let j = 1; j <= n; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  return prev[n];
+}
+
+/**
+ * Consonant skeleton: speech recognition keeps consonants fairly stable while
+ * vowels wander ("minute" and "mint" both collapse to "mnt").
+ */
+function skeleton(w: string): string {
+  return w
+    .replace(/ph/g, "f")
+    .replace(/ck/g, "k")
+    .replace(/q/g, "k")
+    .replace(/sh/g, "s")
+    .replace(/ch/g, "c")
+    .replace(/th/g, "t")
+    .replace(/[aeiouy]/g, "");
+}
+
+/** How much two words SOUND alike, 0..1. Short words: exact or nothing. */
+function pairScore(a: string, b: string): number {
+  if (a === b) return 1;
+  if (a.length < 4 || b.length < 4) return 0;
+  const raw = 1 - lev(a, b) / Math.max(a.length, b.length);
+  const sa = skeleton(a), sb = skeleton(b);
+  // a 2-consonant skeleton ("pari"/"puri" → "pr"/"pr") is too weak evidence —
+  // only trust the skeleton when it carries real consonant information
+  if (sa.length < 3 || sb.length < 3) return raw;
+  return Math.max(raw, (1 - lev(sa, sb) / Math.max(sa.length, sb.length)) * 0.95);
+}
+
+interface FuzzyHit { base: string; start: number; end: number; heard: string }
+
+/**
+ * Full-name match: every word of the base must be covered (avg >= 0.78).
+ * Partial match: the heard words align IN ORDER to some of the base's words
+ * ("blue mojito" → Blue Curaçao Mojito, skipping "curaçao") — allowed only
+ * when near-exact (avg >= 0.9) AND unambiguous (no other base scores as well),
+ * so generic words like "puri" or "fries" alone stay rejected.
+ */
+const FUZZY_FULL_AVG = 0.78;
+const FUZZY_FULL_MIN = 0.65;
+const FUZZY_PART_AVG = 0.9;
+const FUZZY_PART_MIN = 0.8;
+
+/**
+ * Counter vocabulary — never interpreted as items. "bill" sounds exactly like
+ * "ball(s)" (same consonant skeleton) but at the counter it means the BILL,
+ * so these words are excluded from fuzzy matching entirely.
+ */
+const FUZZY_STOPWORDS = new Set([
+  "bill", "total", "pay", "cash", "upi", "change", "receipt", "print",
+  "menu", "price", "cost", "water", "tissue", "spoon", "fork", "sugar",
+  "salt", "ketchup", "parcel", "pack", "table", "cup", "plate",
+]);
+
+function fuzzyFind(text: string, byBase: Map<string, MenuItemView[]>, consumed: [number, number][]): FuzzyHit[] {
+  const bases = [...byBase.keys()].map((b) => ({ base: b, words: b.split(" ") }));
+
+  // word tokens that survived the exact pass; digits and already-matched
+  // words act as segment breaks (a number is a quantity, not an item name)
+  const BREAK = "\u0002";
+  const tokens: { w: string; s: number; e: number }[] = [];
+  for (const m of text.matchAll(/\S+/g)) {
+    const s = m.index!, e = s + m[0].length;
+    const isBreak = /^\d+$/.test(m[0]) || FUZZY_STOPWORDS.has(m[0]) || consumed.some(([cs, ce]) => s < ce && e > cs);
+    tokens.push({ w: isBreak ? BREAK : m[0], s, e });
+  }
+  const segments: { w: string; s: number; e: number }[][] = [];
+  let cur: { w: string; s: number; e: number }[] = [];
+  for (const t of tokens) {
+    if (t.w === BREAK) { if (cur.length) segments.push(cur); cur = []; }
+    else cur.push(t);
+  }
+  if (cur.length) segments.push(cur);
+
+  const hits: FuzzyHit[] = [];
+  for (const seg of segments) {
+    const used = new Array(seg.length).fill(false);
+    // a few greedy rounds per segment — each takes the best unambiguous match,
+    // preferring the LONGEST window that explains the heard words ("blue
+    // mojito" must win over the bare "blue" or the ambiguous bare "mojito")
+    for (let round = 0; round < 4; round++) {
+      const cands: { score: number; base: string; li: number; ri: number }[] = [];
+      for (let li = 0; li < seg.length; li++) {
+        if (used[li]) continue;
+        for (let len = 1; len <= Math.min(4, seg.length - li); len++) {
+          if (used[li + len - 1]) break;
+          for (const { base, words } of bases) {
+            if (len > words.length) continue;
+            if (len === words.length) {
+              // full-name match — every word aligned 1:1
+              let sum = 0, min = 1;
+              for (let k = 0; k < len; k++) {
+                const p = pairScore(seg[li + k].w, words[k]);
+                sum += p; if (p < min) min = p;
+              }
+              const avg = sum / len;
+              if (avg >= FUZZY_FULL_AVG && min >= FUZZY_FULL_MIN) cands.push({ score: avg + 0.2, base, li, ri: li + len - 1 });
+            } else {
+              // partial: align to an IN-ORDER subsequence of the base's words
+              // (choose `len` positions out of words.length)
+              const n = words.length;
+              const pick: number[] = [];
+              const rec = (from: number, need: number) => {
+                if (need === 0) {
+                  let sum = 0, min = 1;
+                  for (let k = 0; k < len; k++) {
+                    const p = pairScore(seg[li + k].w, words[pick[k]]);
+                    sum += p; if (p < min) min = p;
+                  }
+                  const avg = sum / len;
+                  if (avg >= FUZZY_PART_AVG && min >= FUZZY_PART_MIN) cands.push({ score: avg, base, li, ri: li + len - 1 });
+                  return;
+                }
+                for (let i = from; i <= n - need; i++) { pick.push(i); rec(i + 1, need - 1); pick.pop(); }
+              };
+              rec(0, len);
+            }
+          }
+        }
+      }
+      if (!cands.length) break;
+      // longest window first; an ambiguous length is skipped (a shorter,
+      // unambiguous window may still explain part of what was heard)
+      let picked: { score: number; base: string; li: number; ri: number } | null = null;
+      for (let len = 4; len >= 1; len--) {
+        const atLen = cands.filter((c) => c.ri - c.li + 1 === len).sort((a, b) => b.score - a.score);
+        if (!atLen.length) continue;
+        const top = atLen[0];
+        const near = atLen.filter((c) => c.score >= top.score - 0.04);
+        if (new Set(near.map((c) => c.base)).size > 1) continue; // ambiguous — try a shorter window
+        picked = top;
+        break;
+      }
+      if (!picked) break;
+      hits.push({ base: picked.base, start: seg[picked.li].s, end: seg[picked.ri].e, heard: seg.slice(picked.li, picked.ri + 1).map((t) => t.w).join(" ") });
+      for (let i = picked.li; i <= picked.ri; i++) used[i] = true;
+    }
+  }
+  return hits;
 }
 
 export function parseOrderText(raw: string, items: MenuItemView[]): VoiceParseResult {
@@ -201,6 +368,16 @@ export function parseOrderText(raw: string, items: MenuItemView[]): VoiceParseRe
   }
   raws.sort((a, b) => a.start - b.start);
 
+  // ---- pass 1.5: near-sound matching on the leftovers ----
+  // "minute mojito" → Mint Mojito, "blue mohito" → Blue Curaçao Mojito.
+  // Runs on words the exact pass did NOT consume; hits join the same
+  // pass-2 pipeline so quantity/size binding works identically.
+  for (const f of fuzzyFind(text, byBase, consumed)) {
+    raws.push({ item: byBase.get(f.base)![0], base: f.base, start: f.start, end: f.end, fuzzyHeard: f.heard });
+    consumed.push([f.start, f.end]);
+  }
+  raws.sort((a, b) => a.start - b.start);
+
   // ---- pass 2: bind quantity + size word to each match ----
   const matches: VoiceMatch[] = [];
   for (let i = 0; i < raws.length; i++) {
@@ -210,7 +387,12 @@ export function parseOrderText(raw: string, items: MenuItemView[]): VoiceParseRe
     // quantity: nearest standalone number just BEFORE the name.
     // Take the LAST matching number in the window (closest to the name),
     // e.g. "2 biryani 3 masala puri" → Masala Puri gets 3, not 2.
-    const pre = text.slice(Math.max(0, m.start - 18), m.start);
+    // The look-back is clipped at the previous item's span so an earlier
+    // item's number ("2 panner burger … blue mohito") doesn't leak into
+    // this one — each number belongs to the item it was spoken for.
+    let barrier = 0;
+    for (const [cs, ce] of consumed) if (ce <= m.start && ce > barrier) barrier = ce;
+    const pre = text.slice(Math.max(barrier, m.start - 18), m.start);
     const preNums = [...pre.matchAll(/(?:^|\s)(\d{1,3})(?=\s*(?:\S+\s+){0,2}$)/g)];
     const preNum = preNums.length ? preNums[preNums.length - 1] : null;
     let qty = preNum ? Math.max(1, Math.min(50, parseInt(preNum[1], 10))) : 1;
@@ -253,6 +435,7 @@ export function parseOrderText(raw: string, items: MenuItemView[]): VoiceParseRe
       const want = SIZE_WORDS[qual.word];
       const sib = siblings.find((s) => s.name.includes(`(${want})`));
       if (sib) { chosen = sib; defaultedVariant = false; }
+      else if (siblings.length <= 1) defaultedVariant = false; // no variants to check
     } else if (siblings.length > 1) {
       const full = siblings.find((s) => s.name.includes("(Full)"));
       const reg = siblings.find((s) => s.name.includes("(Regular)"));
@@ -262,7 +445,7 @@ export function parseOrderText(raw: string, items: MenuItemView[]): VoiceParseRe
       defaultedVariant = false;
     }
 
-    matches.push({ item: chosen, qty, matchedText: m.base, defaultedVariant, qtyExplicit: !!(preNum || postBound) });
+    matches.push({ item: chosen, qty, matchedText: m.base, defaultedVariant, qtyExplicit: !!(preNum || postBound), fuzzyHeard: m.fuzzyHeard });
     consumed.push([Math.min(m.start, qtyStart, qualRange?.[0] ?? m.start), Math.max(postEnd, qualRange?.[1] ?? m.end)]);
   }
 
@@ -348,6 +531,8 @@ export function suggest(leftover: string, items: MenuItemView[], exclude: Set<nu
       const qtoks = q.split(" ");
       for (const t of n.split(" ")) {
         if (qtoks.some((x) => x.length > 2 && (t.startsWith(x) || x.startsWith(t)))) score += 2;
+        // near-sound: "pari" should still suggest Pani Puri / Peri Peri Fries
+        if (qtoks.some((x) => x.length >= 4 && pairScore(x, t) >= 0.8)) score += 3;
       }
       return { i, score };
     })

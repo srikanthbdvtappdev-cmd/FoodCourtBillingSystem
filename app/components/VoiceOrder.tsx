@@ -11,7 +11,7 @@ import { Spinner, Toast, TypeBadge, FoodPhoto } from "./ui";
 
 const CART_KEY = "c3l_cart_v1";
 
-interface DraftLine { item: MenuItemView; qty: number; defaultedVariant: boolean }
+interface DraftLine { item: MenuItemView; qty: number; defaultedVariant: boolean; fuzzyHeard?: string | null }
 
 type Step = "listen" | "pay" | "qr" | "receipt";
 
@@ -225,8 +225,8 @@ export default function VoiceOrder() {
         let next = prev.map((d) => ({ ...d }));
         for (const m of matches) {
           const idx = next.findIndex((d) => d.item.id === m.item.id);
-          if (idx >= 0) next[idx] = { ...next[idx], qty: Math.min(50, next[idx].qty + m.qty) };
-          else next.push({ item: m.item, qty: m.qty, defaultedVariant: m.defaultedVariant });
+          if (idx >= 0) next[idx] = { ...next[idx], qty: Math.min(50, next[idx].qty + m.qty), fuzzyHeard: next[idx].fuzzyHeard ?? m.fuzzyHeard ?? null };
+          else next.push({ item: m.item, qty: m.qty, defaultedVariant: m.defaultedVariant, fuzzyHeard: m.fuzzyHeard ?? null });
         }
         return next;
       });
@@ -651,6 +651,7 @@ export default function VoiceOrder() {
                           <div className="text-[10.5px] text-stone-500">
                             {inr(d.item.price)} each
                             {d.defaultedVariant ? <span className="ml-1 text-amber-600">· check size</span> : null}
+                            {d.fuzzyHeard ? <span className="ml-1 text-amber-600" title="Matched by sound — check this is the item you meant">· heard “{d.fuzzyHeard}”</span> : null}
                           </div>
                         </div>
                         <div className="flex items-center gap-1 rounded-full border border-stone-200 p-1">

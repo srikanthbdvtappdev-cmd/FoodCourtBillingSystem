@@ -38,6 +38,15 @@ repeats the final order clearly. One clear voice = clean recognition, every time
 4. Tap **Charge · ₹X** → **📱 Show UPI QR** (or 💵 Cash)
 5. Customer scans, pays → **✓ Payment received** → print → **🎙️ New order**
 
+**Near-sound matching.** Recognition writes items the way they SOUND, not the way
+the board spells them — "mint mojito" often comes back as "minute mojito". The
+parser re-checks every unmatched phrase against the full menu using
+sound-alike matching (consonant skeleton + edit distance), so "minute mojito",
+"panner burger" and "blue mohito" all land on the right items automatically.
+Each such item gets a small amber `heard "…"` hint so the operator can verify
+at a glance. Genuinely ambiguous words (bare "mojito", "puri", "fries") are
+still left as tappable suggestion chips instead of guessing.
+
 **Separate bill per counter.** The order splits automatically into one bill per
 counter (C3L Chaats, C3L Desserts, …) plus a combined customer copy:
 - Each counter's slip shows only its items, its **Counter total**, and its share
