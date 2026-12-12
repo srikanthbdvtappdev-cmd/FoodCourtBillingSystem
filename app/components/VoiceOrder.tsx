@@ -5,7 +5,6 @@ import Link from "next/link";
 import type { MenuItemView } from "@/lib/types";
 import { inr, orderCode } from "@/lib/types";
 import { parseOrderText, splitQtyAndQuery, standaloneQty, suggest, type VoiceMatch } from "@/lib/parser";
-import { loadLastOrder, saveLastOrder, type LastOrder } from "@/lib/last-order";
 import { foodImageFor } from "@/lib/food-images";
 import { useCounterBillPrint, BILL_BARS, type BillLine } from "./counter-bills";
 import { Spinner, Toast, TypeBadge, FoodPhoto } from "./ui";
@@ -61,7 +60,6 @@ export default function VoiceOrder() {
   const [qr, setQr] = useState<{ dataUrl: string; upiUrl: string; upiId: string; payee: string } | null>(null);
   const [customer, setCustomer] = useState("");
   const [note, setNote] = useState("");
-  const [lastOrder, setLastOrder] = useState<LastOrder | null>(null);
 
   // per-counter bill printing — shared with the customer ordering screen
   // (see counter-bills.tsx): slips render into a hidden #print-bills strip
@@ -81,7 +79,6 @@ export default function VoiceOrder() {
       .then((r) => r.json())
       .then((b) => { setItems(b.items); setHotelName(b.settings.hotel_name); })
       .catch(() => setToast({ msg: "Could not load the menu", tone: "err" }));
-    setLastOrder(loadLastOrder());
 
     // running inside the preview panel or another frame? frames can block the
     // mic — remember it so the error banner can offer "open in a new tab"
@@ -389,25 +386,6 @@ export default function VoiceOrder() {
     return [...map.entries()];
   }, [draft]);
 
-  // ---------- repeat last order ----------
-  const repeatLast = () => {
-    if (!lastOrder || !items) return;
-    const byId = new Map(items.map((i) => [i.id, i]));
-    setDraft((prev) => {
-      // pure updater — clone before changing (StrictMode double-invoke safe)
-      const next = prev.map((d) => ({ ...d }));
-      for (const l of lastOrder.lines) {
-        const it = byId.get(l.item_id);
-        if (!it || !it.available) continue;
-        const idx = next.findIndex((d) => d.item.id === it.id);
-        if (idx >= 0) next[idx] = { ...next[idx], qty: Math.min(50, next[idx].qty + l.qty) };
-        else next.push({ item: it, qty: l.qty, defaultedVariant: false });
-      }
-      return next;
-    });
-    flash(`Added last order ${lastOrder.code} — check the list`, "ok");
-  };
-
   // ---------- checkout ----------
   const createOrder = async (status: "awaiting_payment" | "paid", method: string): Promise<PlacedOrder | null> => {
     if (!draft.length) return null;
@@ -493,20 +471,7 @@ export default function VoiceOrder() {
     setHeard([]);
     pendingQtyRef.current = null;
     setPendingQty(null);
-    setLastOrder(loadLastOrder());
   };
-
-  // save last order as soon as an order is placed
-  useEffect(() => {
-    if (order && (step === "qr" || step === "receipt")) {
-      saveLastOrder({
-        code: orderCode(order.id),
-        total: order.total,
-        at: order.created_at,
-        lines: order.items.map((l) => ({ item_id: l.item_id, name: l.name, qty: l.qty, price: l.price })),
-      });
-    }
-  }, [order, step]);
 
   if (!items) {
     return <div className="min-h-dvh"><Spinner label="Loading the menu…" /></div>;
@@ -611,20 +576,6 @@ export default function VoiceOrder() {
                   </div>
                 ) : null}
               </div>
-            ) : null}
-
-            {/* repeat last order */}
-            {draft.length === 0 && lastOrder ? (
-              <button onClick={repeatLast} className="card mt-3 flex w-full items-center gap-3 p-4 text-left transition hover:border-rose-300 active:scale-[0.99]">
-                <span className="grid h-8 w-8 place-items-center rounded-2xl bg-amber-100 text-[17px]">↻</span>
-                <span className="flex-1">
-                  <span className="block font-extrabold text-stone-900">Repeat last order {lastOrder.code}</span>
-                  <span className="block text-[11px] text-stone-500">
-                    {lastOrder.lines.reduce((s, l) => s + l.qty, 0)} items · {inr(lastOrder.total)} — tap to add everything
-                  </span>
-                </span>
-                <span className="text-[15px] font-black text-stone-300">›</span>
-              </button>
             ) : null}
 
             {/* not understood chips */}

@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import type { MenuItemView, Stall } from "@/lib/types";
 import { inr, orderCode, type FoodType } from "@/lib/types";
 import { Spinner, Modal, EmptyState, Toast, FoodPhoto, VegMark } from "./ui";
-import { loadLastOrder, saveLastOrder, type LastOrder } from "@/lib/last-order";
 import { foodImageFor } from "@/lib/food-images";
 import { useCounterBillPrint, BILL_BARS } from "./counter-bills";
 
@@ -53,7 +52,6 @@ export default function OrderScreen() {
   const [qr, setQr] = useState<{ dataUrl: string; upiUrl: string; upiId: string; payee: string } | null>(null);
   const [customer, setCustomer] = useState("");
   const [note, setNote] = useState("");
-  const [lastOrder, setLastOrder] = useState<LastOrder | null>(null);
 
   // separate bill per counter — same logic as the staff voice screen
   // (see counter-bills.tsx): one bill per stall + a customer copy
@@ -73,13 +71,6 @@ export default function OrderScreen() {
     const h = () => setCart(loadCart());
     window.addEventListener("c3l-cart", h);
     return () => window.removeEventListener("c3l-cart", h);
-  }, []);
-
-  useEffect(() => {
-    setLastOrder(loadLastOrder());
-    const h = () => setLastOrder(loadLastOrder());
-    window.addEventListener("c3l-last-order", h);
-    return () => window.removeEventListener("c3l-last-order", h);
   }, []);
 
   const saveCart = useCallback((next: CartMap) => {
@@ -127,41 +118,11 @@ export default function OrderScreen() {
     saveCart(next);
   };
 
-  /** One-tap repeat of the previous order — a big speed win for regulars. */
-  const repeatLast = () => {
-    if (!lastOrder) return;
-    const byId = new Map((boot?.items ?? []).map((i) => [i.id, i]));
-    const next: CartMap = {};
-    let added = 0;
-    for (const l of lastOrder.lines) {
-      const it = byId.get(l.item_id);
-      if (!it || !it.available) continue;
-      next[it.id] = (next[it.id] ?? 0) + l.qty;
-      added += l.qty;
-    }
-    if (!added) { flash("Those items are no longer on the menu", "err"); return; }
-    saveCart(next);
-    flash(`Added ${added} items from order ${lastOrder.code}`, "ok");
-  };
-
   const resetFlow = () => {
     setStep("cart"); setOrder(null); setQr(null); setCustomer(""); setNote("");
     saveCart({});
     setCartOpen(false);
-    setLastOrder(loadLastOrder());
   };
-
-  // remember the order for one-tap repeat
-  useEffect(() => {
-    if (order && (step === "qr" || step === "receipt")) {
-      saveLastOrder({
-        code: orderCode(order.id),
-        total: order.total,
-        at: order.created_at,
-        lines: order.items.map((l) => ({ item_id: l.item_id, name: l.name, qty: l.qty, price: l.price })),
-      });
-    }
-  }, [order, step]);
 
   // ---- checkout actions ----
   const createOrder = async (status: "awaiting_payment" | "paid", method: string) => {
@@ -321,19 +282,6 @@ export default function OrderScreen() {
 
       {/* ---------- item grid ---------- */}
       <main className="mx-auto max-w-7xl px-4 pt-4">
-        {/* one-tap repeat of the previous order */}
-        {cartCount === 0 && lastOrder ? (
-          <button onClick={repeatLast} className="card mb-4 flex w-full items-center gap-3 !border-amber-200 bg-gradient-to-r from-amber-50 to-orange-50 p-4 text-left transition hover:shadow-lg active:scale-[0.99]">
-            <span className="grid h-8 w-8 place-items-center rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-[17px] text-white shadow-md shadow-amber-500/30">↻</span>
-            <span className="flex-1">
-              <span className="block font-extrabold text-stone-900">Repeat last order {lastOrder.code}</span>
-              <span className="block text-[11px] text-stone-500">
-                {lastOrder.lines.reduce((s, l) => s + l.qty, 0)} items · {inr(lastOrder.total)} — tap to add everything
-              </span>
-            </span>
-            <span className="text-[15px] font-black text-stone-300">›</span>
-          </button>
-        ) : null}
         {filtered.length === 0 ? (
           <EmptyState
             emoji="🔍"

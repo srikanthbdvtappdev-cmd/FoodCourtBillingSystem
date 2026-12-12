@@ -55,10 +55,6 @@ Masala Puri ×2 from the list (↑↓ + Enter); full sentences still work.
 - Tap a card = +1 (big +/− steppers, no keyboard needed)
 - A sticky **📱 Pay ₹X** bar appears at the bottom → ONE tap straight to the UPI QR
 
-### 3. Repeat last order (regulars)
-After each order, a **↻ Repeat last order #1234** button appears on the home and voice
-screens — one tap re-adds the entire previous order.
-
 ---
 
 ## Admin panel (⚙️ icon, or /admin)
