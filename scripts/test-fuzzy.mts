@@ -50,7 +50,7 @@ t("egg schezuan fried rice", "Egg Schezwan Fried Rice x1");
 t("egg setchwan fried rice", "Egg Schezwan Fried Rice x1");
 t("egg szechwan fried rice", "Egg Schezwan Fried Rice x1");
 t("egg seshwan fried rice", "Egg Schezwan Fried Rice x1");
-t("egg sashwam fried rice", "Egg Schezwan Fried Rice x1 [fuzzy:\"egg sashwam fried rice\"]");
+t("egg sashwam fried rice", "Egg Schezwan Fried Rice x1"); // exact via the sashwam alias
 t("egg schez wan fried rice", "Egg Schezwan Fried Rice x1");
 t("egg such one fried rice", "Egg Schezwan Fried Rice x1");
 t("egg check one fried rice", "Egg Schezwan Fried Rice x1");

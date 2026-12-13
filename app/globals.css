@@ -109,6 +109,11 @@ body {
 @keyframes c3l-pop { 0% { transform: scale(0.5); } 60% { transform: scale(1.18); } 100% { transform: scale(1); } }
 .animate-pop { animation: c3l-pop 0.32s cubic-bezier(0.2, 0.7, 0.3, 1); }
 
+/* voice screen: rows the mic just added/updated flash amber so the change
+   is visible without scrolling anywhere */
+@keyframes c3l-row-flash { from { background-color: rgb(254 243 199); } to { background-color: transparent; } }
+.row-flash { animation: c3l-row-flash 1.5s ease-out both; }
+
 @keyframes c3l-slide-in { from { transform: translateX(102%); } to { transform: none; } }
 .animate-slide-in { animation: c3l-slide-in 0.3s cubic-bezier(0.2, 0.7, 0.3, 1) both; }
 

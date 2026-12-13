@@ -27,14 +27,18 @@ npm run dev          # -> http://localhost:3000
 not for them — the **owner / incharge** listens to the customer, then taps the mic and
 repeats the final order clearly. One clear voice = clean recognition, every time.
 1. Tablet home screen → **🎙️ Counter voice**
-2. Tap the big mic → repeat the customer's order naturally:
+2. Tap the mic → repeat the customer's order naturally, in English:
    - "two masala puri and three corn chat"
-   - "do biryani teen dahi puri aur ek kitkat shake bhaiya"
+   - "2 egg schezwan fried rice, choco dip strawberry, one gobi manchurian"
    - "half veg fried rice, full chicken noodles" (sizes work)
-   - Hindi numbers (do/teen/bees…), "chai" → Tea, "kebab" → Kabab, "dahi puri" → Dhahi Puri all understood
+   - Built for Indian English: "schezwan" said as seshwan/sezwan/suchvan, "paneer" as
+     panner, "chicken" as chiken/kichen, "veggie" for veg — all still matched.
    - Speech recognition writing "two" as "to"/"too"? Still counted as 2 — quantities survive.
      A lone "2" said before the item (with a pause between) is remembered and applied to the item.
-3. Items appear instantly while you speak (mic stays ON across steps — repeat extra items any time)
+3. Items appear instantly while you speak — **the order list is pinned to the screen the
+   whole time** (newest row flashes green-to-amber and scrolls into view), so you always
+   see exactly what was added, no scrolling needed. The mic stays ON across steps —
+   repeat extra items any time.
 4. Tap **Charge · ₹X** → **📱 Show UPI QR** (or 💵 Cash)
 5. Customer scans, pays → **✓ Payment received** → print → **🎙️ New order**
 

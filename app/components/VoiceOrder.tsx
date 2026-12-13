@@ -74,6 +74,14 @@ export default function VoiceOrder() {
   const typeInputRef = useRef<HTMLInputElement>(null);
   itemsRef.current = items;
 
+  // pinned-list feedback: flash the rows the mic just changed + a one-line
+  // "added" note, so the speaker always SEES what was recognised — no scrolling
+  const listRef = useRef<HTMLDivElement>(null);
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const addedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [flashIds, setFlashIds] = useState<Set<number>>(new Set());
+  const [lastAdded, setLastAdded] = useState<string | null>(null);
+
   useEffect(() => {
     fetch("/api/bootstrap")
       .then((r) => r.json())
@@ -217,8 +225,40 @@ export default function VoiceOrder() {
     setTimeout(() => setToast(null), 2400);
   };
 
+  /** Highlight the rows the mic / type box just added and scroll them into
+   *  view inside the pinned panel — instant confirmation while speaking. */
+  const confirmAdded = useCallback((ids: number[], label: string) => {
+    setFlashIds(new Set(ids));
+    setLastAdded(label);
+    if (flashTimer.current) clearTimeout(flashTimer.current);
+    if (addedTimer.current) clearTimeout(addedTimer.current);
+    flashTimer.current = setTimeout(() => setFlashIds(new Set()), 1600);
+    addedTimer.current = setTimeout(() => setLastAdded(null), 3800);
+    setTimeout(() => {
+      const el = listRef.current;
+      if (!el) return;
+      // scroll so the NEWEST row is fully visible (not just its top edge)
+      const row = el.querySelector<HTMLElement>(`[data-row="${ids[ids.length - 1]}"]`);
+      if (row) {
+        const need = row.offsetTop + row.offsetHeight - el.clientHeight + 8;
+        if (need > el.scrollTop || row.offsetTop - 8 < el.scrollTop) {
+          el.scrollTo({ top: Math.max(0, need), behavior: "smooth" });
+        }
+      } else el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    }, 60);
+  }, []);
+
+  useEffect(() => () => {
+    if (flashTimer.current) clearTimeout(flashTimer.current);
+    if (addedTimer.current) clearTimeout(addedTimer.current);
+  }, []);
+
   const addMatches = useCallback((matches: VoiceMatch[], leftovers: string[]) => {
     if (matches.length) {
+      confirmAdded(
+        matches.map((m) => m.item.id),
+        matches.map((m) => `${m.item.name} ×${m.qty}`).join(" + ")
+      );
       setDraft((prev) => {
         // pure updater: never mutate prev's objects (StrictMode double-invokes
         // updaters in dev — in-place mutation doubles the increments)
@@ -234,7 +274,7 @@ export default function VoiceOrder() {
     if (leftovers.length) {
       setChips((prev) => [...leftovers.map((w) => ({ word: w, open: false })), ...prev].slice(0, 12));
     }
-  }, []);
+  }, [confirmAdded]);
 
   const handleUtterance = useCallback((text: string) => {
     const its = itemsRef.current;
@@ -356,6 +396,7 @@ export default function VoiceOrder() {
     setTyped("");
     setSugOpen(false);
     setSugIdx(0);
+    confirmAdded([s.item.id], `${s.item.name} ×${s.qty}`);
     flash(`${s.item.name} ×${s.qty} added`, "ok");
     // keep the box focused so the next item can be typed immediately
     setTimeout(() => typeInputRef.current?.focus(), 30);
@@ -477,11 +518,9 @@ export default function VoiceOrder() {
     return <div className="min-h-dvh"><Spinner label="Loading the menu…" /></div>;
   }
 
-  const showList = step === "listen" || step === "pay";
-
   return (
-    <div className="min-h-dvh pb-32">
-      <header className="sticky top-0 z-30 border-b border-stone-200/70 bg-white/90 backdrop-blur-xl">
+    <div className={step === "listen" ? "flex h-screen supports-[height:100dvh]:h-dvh flex-col overflow-hidden" : "min-h-dvh"}>
+      <header className="sticky top-0 z-30 shrink-0 border-b border-stone-200/70 bg-white/90 backdrop-blur-xl">
         <div className="h-1.5 bg-gradient-to-r from-rose-600 via-orange-500 to-amber-400" />
         <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-3">
           <Link href="/" className="grid h-8 w-8 place-items-center rounded-2xl bg-gradient-to-br from-stone-800 to-stone-900 text-[15px] text-white shadow-md transition-transform active:scale-95">←</Link>
@@ -499,196 +538,158 @@ export default function VoiceOrder() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-3xl px-4 pt-4">
-        {/* ---------- STEP: mic + live draft ---------- */}
-        {step === "listen" ? (
-          <>
-            <div className="card p-6 text-center">
-              <button
-                onClick={() => {
-                  if (!supported) {
-                    flash("This browser can’t do speech recognition — open the app in Chrome or Edge, or use the type box below.", "info");
-                    return;
-                  }
-                  if (listening) stopListening();
-                  else startListening();
-                }}
-                className={`mx-auto grid h-36 w-36 place-items-center rounded-full text-[40px] transition-all ${
-                  !supported
-                    ? "bg-stone-200 text-stone-400"
-                    : listening
-                    ? "mic-ring bg-gradient-to-br from-rose-600 to-orange-500 text-white shadow-2xl shadow-rose-600/40"
-                    : "bg-gradient-to-b from-stone-800 to-stone-900 text-white shadow-xl transition-transform active:scale-95"
-                }`}
-              >
-                {listening ? "🔊" : "🎙️"}
-              </button>
-              <div className="mt-3 text-[13.5px] font-extrabold text-stone-900">
-                {!supported ? "Mic unavailable in this browser" : listening ? "Listening… repeat the order" : "Tap, then repeat the order"}
-              </div>
-              <div className="mx-auto mt-1 max-w-md text-[11px] leading-relaxed text-stone-500">
-                <b>You</b> repeat the customer's order — quantity first, then the item — e.g.
-                <span className="font-semibold text-stone-700"> “two masala puri and three corn chat”</span>,
-                <span className="font-semibold text-stone-700"> “do paneer burger dena”</span>. Sizes: <b>half / full / regular / large</b>.
-              </div>
-              <div className="mx-auto mt-4 max-w-md rounded-2xl border border-amber-200 bg-gradient-to-r from-amber-50 to-orange-50 px-4 py-3 text-left text-[11px] leading-relaxed text-amber-900">
-                <b>How the counter works:</b> customers speak over each other, so the mic is
-                for <b>you</b>, not for them. Let them finish, then repeat their whole order
-                clearly — one voice, close to the tablet.
-              </div>
-              {micErr ? (
-                <div className="mx-auto mt-3 max-w-md rounded-2xl bg-rose-50 px-4 py-3 text-[11px] leading-relaxed font-semibold text-rose-700">
-                  {micErr}
-                  {inIframe ? (
-                    <button
-                      onClick={() => window.open(window.location.href, "_blank", "noreferrer")}
-                      className="mt-2 block text-left font-extrabold underline text-rose-800"
-                    >
-                      ↗ Open in a new tab — the mic works there
-                    </button>
-                  ) : null}
-                </div>
-              ) : null}
-              {pendingQty ? (
-                <div className="mx-auto mt-3 max-w-md rounded-2xl bg-green-50 px-4 py-3 text-[11px] font-semibold text-green-800">
-                  Got ×{pendingQty} — now say the item name
-                </div>
-              ) : null}
-              {!supported ? (
-                <div className="mx-auto mt-3 max-w-md rounded-2xl bg-amber-50 px-4 py-3 text-[11px] font-semibold text-amber-800">
-                  This browser doesn’t support speech recognition. Use the type box below, or open this page in Chrome/Edge.
-                </div>
-              ) : null}
-            </div>
+      {step === "listen" ? (
+        <>
+          {/* LEFT: the mic rail — all input controls in minimum space.
+              RIGHT: the order list — most of the screen, always visible. */}
+          <div className="flex min-h-0 flex-1 flex-col md:flex-row">
 
-            {/* live transcript */}
-            {listening || interim ? (
-              <div className="card mt-3 p-4">
-                <div className="text-[10.5px] font-bold uppercase tracking-wider text-stone-400">Heard</div>
-                <div className="mt-1 min-h-6 text-[13.5px]">
-                  {interim ? <span className="text-stone-500">{interim}…</span> : <span className="text-stone-300">…</span>}
+            {/* ---------- LEFT RAIL — mic + type box, as narrow as usable ---------- */}
+            <div className="flex min-h-0 flex-1 flex-col gap-2.5 border-b border-stone-200 bg-stone-50/60 p-2.5 md:w-60 md:flex-none md:border-b-0 md:border-r">
+
+              {/* mic — compact and centered; the button IS the control */}
+              <div className="card shrink-0 flex flex-col items-center gap-2 p-3 text-center">
+                <button
+                  onClick={() => {
+                    if (!supported) {
+                      flash("This browser can’t do speech recognition — open the app in Chrome or Edge, or use the type box below.", "info");
+                      return;
+                    }
+                    if (listening) stopListening();
+                    else startListening();
+                  }}
+                  className={`grid h-16 w-16 shrink-0 place-items-center rounded-full text-[26px] transition-all ${
+                    !supported
+                      ? "bg-stone-200 text-stone-400"
+                      : listening
+                      ? "mic-ring bg-gradient-to-br from-rose-600 to-orange-500 text-white shadow-xl shadow-rose-600/40"
+                      : "bg-gradient-to-b from-stone-800 to-stone-900 text-white shadow-lg transition-transform active:scale-95"
+                  }`}
+                >
+                  {listening ? "🔊" : "🎙️"}
+                </button>
+                <div className="w-full">
+                  <div className="text-[12px] font-extrabold leading-tight text-stone-900">
+                    {!supported ? "Mic unavailable" : listening ? "Listening…" : "Tap, then repeat the order"}
+                  </div>
+                  <div className="mt-0.5 text-[10px] leading-snug text-stone-500">
+                    {!listening ? (
+                      <>
+                        Quantity first — <span className="font-semibold text-stone-700">“two egg schezwan fried rice”</span>.
+                        Sizes: <b>half / full / regular / large</b>.
+                      </>
+                    ) : (
+                      <span className="text-stone-400">Speak now — items appear in the list</span>
+                    )}
+                  </div>
+                  <div className="mt-1 min-h-4 text-[11px] font-semibold">
+                    {listening ? (interim ? <span className="text-stone-600">“{interim}…”</span> : <span className="text-stone-300">…</span>) : null}
+                  </div>
                 </div>
-                {heard.length ? (
-                  <div className="mt-2 space-y-1">
-                    {heard.map((h, i) => (
-                      <div key={i} className="text-[11px] text-stone-600">“{h}”</div>
+              </div>
+
+              {/* banners + heard + not-recognised chips — this middle part
+                  scrolls only if it overflows; mic and type box stay put */}
+              <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain">
+                {micErr ? (
+                  <div className="shrink-0 rounded-2xl bg-rose-50 px-3 py-2.5 text-[10px] leading-snug font-semibold text-rose-700">
+                    {micErr}
+                    {inIframe ? (
+                      <button
+                        onClick={() => window.open(window.location.href, "_blank", "noreferrer")}
+                        className="mt-1.5 block text-left font-extrabold underline text-rose-800"
+                      >
+                        ↗ Open in a new tab — the mic works there
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
+                {pendingQty ? (
+                  <div className="shrink-0 rounded-2xl bg-green-50 px-3 py-2.5 text-[10px] font-semibold text-green-800">
+                    Got ×{pendingQty} — now say the item name
+                  </div>
+                ) : null}
+                {!supported ? (
+                  <div className="shrink-0 rounded-2xl bg-amber-50 px-3 py-2.5 text-[10px] font-semibold text-amber-800">
+                    This browser doesn’t support speech recognition. Use the type box below, or open this page in Chrome/Edge.
+                  </div>
+                ) : null}
+                {heard.length && (listening || interim) ? (
+                  <div className="shrink-0 rounded-2xl border border-stone-200/70 bg-white px-3 py-2">
+                    <div className="text-[9.5px] font-bold uppercase tracking-wider text-stone-400">Heard</div>
+                    {heard.slice(0, 2).map((h, i) => (
+                      <div key={i} className={`mt-0.5 text-[10px] leading-snug ${i === 0 ? "text-stone-500" : "text-stone-400"}`}>“{h}”</div>
                     ))}
                   </div>
                 ) : null}
-              </div>
-            ) : null}
 
-            {/* not understood chips */}
-            {chips.length ? (
-              <div className="card mt-3 p-4">
-                <div className="mb-2 text-[10.5px] font-bold uppercase tracking-wider text-stone-400">Not recognised — tap for suggestions</div>
-                <div className="flex flex-wrap gap-2">
-                  {chips.map((c, ci) => (
-                    <div key={ci} className="relative">
-                      <button
-                        onClick={() => setChips((prev) => prev.map((x, i) => (i === ci ? { ...x, open: !x.open } : x)))}
-                        className="chip !bg-amber-50 !border-amber-300 !text-amber-800"
-                      >
-                        ❓ {c.word}
-                      </button>
-                      {c.open ? (
-                        <div className="absolute left-0 top-full z-10 mt-1 w-64 rounded-2xl border border-stone-200 bg-white p-2 shadow-xl">
-                          <div className="px-2 pb-1 text-[10.5px] font-bold uppercase tracking-wider text-stone-400">Did you mean…</div>
-                          {suggest(c.word, items, new Set(draft.map((d) => d.item.id))).map((s) => (
-                            <button
-                              key={s.id}
-                              onClick={() => {
-                                setDraft((prev) => {
-                                  // pure updater — clone before changing (StrictMode double-invoke safe)
-                                  const idx = prev.findIndex((d) => d.item.id === s.id);
-                                  if (idx >= 0) {
-                                    const next = prev.map((d) => ({ ...d }));
-                                    next[idx] = { ...next[idx], qty: Math.min(50, next[idx].qty + 1) };
-                                    return next;
-                                  }
-                                  return [...prev, { item: s, qty: 1, defaultedVariant: false }];
-                                });
-                                setChips((prev) => prev.filter((_, i) => i !== ci));
-                              }}
-                              className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left hover:bg-stone-50 active:bg-stone-100"
-                            >
-                              <span className="text-[11px] font-bold text-stone-800">{s.name}</span>
-                              <span className="text-[11px] font-extrabold tabular-nums text-stone-500">{inr(s.price)}</span>
-                            </button>
-                          ))}
-                          <button onClick={() => setChips((prev) => prev.filter((_, i) => i !== ci))} className="mt-1 w-full rounded-xl px-3 py-2 text-[10.5px] font-bold text-stone-400">Dismiss</button>
+                {/* not understood — stacked vertically; suggestions open INLINE
+                    so nothing hangs outside the narrow rail */}
+                {chips.length ? (
+                  <div className="shrink-0 rounded-2xl border border-stone-200/70 bg-white px-2.5 py-2">
+                    <div className="mb-1 text-[9.5px] font-bold uppercase tracking-wider text-stone-400">Not recognised — tap for suggestions</div>
+                    <div className="flex flex-col gap-1.5">
+                      {chips.map((c, ci) => (
+                        <div key={ci} className="rounded-2xl border border-amber-200 bg-amber-50/80 p-1">
+                          <button
+                            onClick={() => setChips((prev) => prev.map((x, i) => (i === ci ? { ...x, open: !x.open } : x)))}
+                            className="flex w-full items-center justify-between gap-1.5 rounded-xl px-2.5 py-2 text-left text-[11px] font-bold text-amber-800 active:bg-amber-100"
+                          >
+                            <span className="truncate">❓ {c.word}</span>
+                            <span className="shrink-0 text-[9px] font-black text-amber-500">{c.open ? "▲" : "▼"}</span>
+                          </button>
+                          {c.open ? (
+                            <div className="mt-1 rounded-xl bg-white p-1 shadow-sm">
+                              <div className="px-2 pb-0.5 pt-1 text-[9.5px] font-bold uppercase tracking-wider text-stone-400">Did you mean…</div>
+                              {suggest(c.word, items, new Set(draft.map((d) => d.item.id))).map((s) => (
+                                <button
+                                  key={s.id}
+                                  onClick={() => {
+                                    setDraft((prev) => {
+                                      // pure updater — clone before changing (StrictMode double-invoke safe)
+                                      const idx = prev.findIndex((d) => d.item.id === s.id);
+                                      if (idx >= 0) {
+                                        const next = prev.map((d) => ({ ...d }));
+                                        next[idx] = { ...next[idx], qty: Math.min(50, next[idx].qty + 1) };
+                                        return next;
+                                      }
+                                      return [...prev, { item: s, qty: 1, defaultedVariant: false }];
+                                    });
+                                    setChips((prev) => prev.filter((_, i) => i !== ci));
+                                    confirmAdded([s.id], `${s.name} ×1`);
+                                  }}
+                                  className="flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left hover:bg-stone-50 active:bg-stone-100"
+                                >
+                                  <span className="truncate text-[10.5px] font-bold text-stone-800">{s.name}</span>
+                                  <span className="shrink-0 text-[10.5px] font-extrabold tabular-nums text-stone-500">{inr(s.price)}</span>
+                                </button>
+                              ))}
+                              <button onClick={() => setChips((prev) => prev.filter((_, i) => i !== ci))} className="mt-0.5 w-full rounded-xl px-2.5 py-1.5 text-[9.5px] font-bold text-stone-400">Dismiss</button>
+                            </div>
+                          ) : null}
                         </div>
-                      ) : null}
+                      ))}
                     </div>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-
-            {/* draft list */}
-            {draft.length ? (
-              <div className="card mt-3 p-4">
-                <div className="mb-2 flex items-center justify-between">
-                  <div className="text-[10.5px] font-bold uppercase tracking-wider text-stone-400">Current list ({draftCount} items)</div>
-                  <button onClick={() => setDraft([])} className="text-[10.5px] font-bold text-rose-600">Clear</button>
-                </div>
-                {draftGroups.map(([stall, rows]) => (
-                  <div key={stall} className="mb-2 last:mb-0">
-                    <div className="flex items-center justify-between gap-2 rounded-xl bg-stone-100/90 px-3 py-1.5">
-                      <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-stone-500">{stall}</span>
-                      <span className="text-[10.5px] font-bold tabular-nums text-stone-400">{inr(rows.reduce((s, r) => s + r.d.qty * r.d.item.price, 0))}</span>
-                    </div>
-                    {rows.map(({ d, i }) => (
-                      <div key={d.item.id} className="flex items-center gap-3 border-b border-stone-100 py-3 last:border-0">
-                        <span className="h-7 w-7 shrink-0 overflow-hidden rounded-xl bg-stone-100">
-                          <FoodPhoto src={foodImageFor(d.item.name)} alt={d.item.name} emoji={d.item.stall_emoji ?? "🍽️"} className="!h-7 !w-7" />
-                        </span>
-                        <div className="flex-1">
-                          <div className="flex items-center gap-2">
-                            <span className="font-bold leading-tight text-stone-900">{d.item.name}</span>
-                            <TypeBadge type={d.item.type} />
-                          </div>
-                          <div className="text-[10.5px] text-stone-500">
-                            {inr(d.item.price)} each
-                            {d.defaultedVariant ? <span className="ml-1 text-amber-600">· check size</span> : null}
-                            {d.fuzzyHeard ? <span className="ml-1 text-amber-600" title="Matched by sound — check this is the item you meant">· heard “{d.fuzzyHeard}”</span> : null}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1 rounded-full border border-stone-200 p-1">
-                          <button onClick={() => changeQty(i, -1)} className="grid h-6 w-7 place-items-center text-[17px] font-black text-stone-600 active:scale-90">−</button>
-                          <span className="w-6 text-center text-[13.5px] font-extrabold tabular-nums">{d.qty}</span>
-                          <button onClick={() => changeQty(i, 1)} className="grid h-6 w-7 place-items-center text-[17px] font-black text-stone-600 active:scale-90">+</button>
-                        </div>
-                        <div className="w-16 text-right text-[13.5px] font-extrabold tabular-nums">{inr(d.qty * d.item.price)}</div>
-                      </div>
-                    ))}
                   </div>
-                ))}
-                <div className="mt-3 flex items-center justify-between rounded-2xl bg-gradient-to-r from-stone-900 to-stone-800 px-5 py-4 text-white">
-                  <span className="font-semibold">Total</span>
-                  <span className="text-[17px] font-extrabold tabular-nums">{inr(draftTotal)}</span>
-                </div>
+                ) : null}
               </div>
-            ) : null}
 
-            {/* type fallback with live autocomplete */}
-            <div className="card mt-3 p-4">
-              <div className="mb-2 text-[10.5px] font-bold uppercase tracking-wider text-stone-400">
-                Or type it — start typing and pick from the list
-              </div>
-              <div className="flex gap-2">
-                <div className="relative flex-1">
+              {/* type fallback with live autocomplete — pinned at the rail
+                  bottom; on wide screens the picker opens to the RIGHT, over
+                  the list, so the narrow rail never clips it */}
+              <div className="shrink-0">
+                <div className="relative">
                   <input
                     ref={typeInputRef}
                     value={typed}
                     onChange={(e) => { setTyped(e.target.value); setSugOpen(true); setSugIdx(0); }}
                     onKeyDown={onTypeKeyDown}
                     onBlur={() => setTimeout(() => setSugOpen(false), 150)}
-                    placeholder="2 masala puri and 1 cheese pav bhaji"
-                    className="w-full rounded-2xl border border-stone-200 bg-stone-50 px-3 py-2.5 text-[13.5px] outline-none focus:border-rose-400 focus:bg-white focus:ring-4 focus:ring-rose-100"
+                    placeholder="Type to add — 2 masala puri and 1 cheese pav bhaji"
+                    className="w-full rounded-2xl border border-stone-200 bg-white px-3 py-2.5 text-[12.5px] outline-none focus:border-rose-400 focus:ring-4 focus:ring-rose-100"
                   />
                   {sugOpen && suggestions.length ? (
-                    <div className="absolute left-0 right-0 top-full z-20 mt-1 overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-xl">
+                    <div className="absolute bottom-full left-0 right-0 z-30 mb-1.5 overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-xl md:bottom-0 md:left-full md:right-auto md:mb-0 md:ml-2 md:w-80">
                       {suggestions.map((s, i) => (
                         <button
                           key={s.item.id}
@@ -713,15 +714,92 @@ export default function VoiceOrder() {
                     </div>
                   ) : null}
                 </div>
-                <button onClick={applyTyped} className="btn-dark !min-h-[44px]">Add</button>
-              </div>
-              <div className="mt-2 text-[10.5px] leading-relaxed text-stone-400">
-                A number sets the quantity — “2 mas” adds Masala Puri ×2. Full sentences still work:
-                “2 masala puri and 1 cheese pav bhaji”, then Add.
+                <button onClick={applyTyped} className="btn-dark mt-1.5 w-full !min-h-[38px] !text-[12px]">Add ⏎</button>
               </div>
             </div>
-          </>
-        ) : null}
+
+            {/* ---------- RIGHT PANEL — the order list gets most of the screen ---------- */}
+            <section className="flex min-h-0 min-w-0 shrink-0 flex-col md:flex-1">
+              {draft.length ? (
+                <>
+                  <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 pt-2.5">
+                    <div className="text-[10.5px] font-bold uppercase tracking-wider text-stone-400">
+                      {`Current list (${draftCount} item${draftCount > 1 ? "s" : ""}) — always in view`}
+                    </div>
+                    <div className="flex items-center gap-3">
+                      {lastAdded ? (
+                        <span key={lastAdded} className="animate-pop text-[11px] font-bold text-emerald-700">{`✓ added: ${lastAdded}`}</span>
+                      ) : null}
+                      <button onClick={() => setDraft([])} className="text-[10.5px] font-bold text-rose-600">Clear</button>
+                    </div>
+                  </div>
+                  <div ref={listRef} className="min-h-0 max-h-[30vh] flex-1 overflow-y-auto overscroll-contain px-2 pt-1 md:max-h-none md:px-3">
+                    {draftGroups.map(([stall, rows]) => (
+                      <div key={stall} className="mb-2 last:mb-0">
+                        <div className="flex items-center justify-between gap-2 rounded-xl bg-stone-100/90 px-3 py-1.5">
+                          <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-stone-500">{stall}</span>
+                          <span className="text-[10.5px] font-bold tabular-nums text-stone-400">{inr(rows.reduce((s, r) => s + r.d.qty * r.d.item.price, 0))}</span>
+                        </div>
+                        {rows.map(({ d, i }) => (
+                          <div
+                            key={d.item.id}
+                            data-row={d.item.id}
+                            className={`flex items-center gap-3 rounded-xl border-b border-stone-100 px-1.5 py-2.5 last:border-0 ${flashIds.has(d.item.id) ? "row-flash" : ""}`}
+                          >
+                            <span className="h-7 w-7 shrink-0 overflow-hidden rounded-xl bg-stone-100">
+                              <FoodPhoto src={foodImageFor(d.item.name)} alt={d.item.name} emoji={d.item.stall_emoji ?? "🍽️"} className="!h-7 !w-7" />
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2">
+                                <span className="truncate font-bold leading-tight text-stone-900">{d.item.name}</span>
+                                <TypeBadge type={d.item.type} />
+                              </div>
+                              <div className="text-[10.5px] text-stone-500">
+                                {inr(d.item.price)} each
+                                {d.defaultedVariant ? <span className="ml-1 text-amber-600">· check size</span> : null}
+                                {d.fuzzyHeard ? <span className="ml-1 text-amber-600" title="Matched by sound — check this is the item you meant">· heard “{d.fuzzyHeard}”</span> : null}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1 rounded-full border border-stone-200 p-1">
+                              <button onClick={() => changeQty(i, -1)} className="grid h-6 w-7 place-items-center text-[17px] font-black text-stone-600 active:scale-90">−</button>
+                              <span className="w-6 text-center text-[13.5px] font-extrabold tabular-nums">{d.qty}</span>
+                              <button onClick={() => changeQty(i, 1)} className="grid h-6 w-7 place-items-center text-[17px] font-black text-stone-600 active:scale-90">+</button>
+                            </div>
+                            <div className="w-16 shrink-0 text-right text-[13.5px] font-extrabold tabular-nums">{inr(d.qty * d.item.price)}</div>
+                          </div>
+                        ))}
+                      </div>
+                    ))}
+                  </div>
+                  <div className="shrink-0 px-4 pb-[max(0.6rem,env(safe-area-inset-bottom))] pt-2">
+                    <button
+                      onClick={() => setStep("pay")}
+                      className="flex min-h-[48px] w-full items-center justify-between gap-3 rounded-[22px] bg-gradient-to-r from-stone-900 to-stone-800 p-2 pl-4 text-left text-white shadow-xl shadow-stone-900/25 transition active:scale-[0.99]"
+                    >
+                      <span>
+                        <span className="block text-[10px] font-bold uppercase tracking-wider text-stone-400">
+                          {draftCount} item{draftCount > 1 ? "s" : ""} · {draftGroups.length} counter{draftGroups.length > 1 ? "s" : ""}
+                        </span>
+                        <span className="block text-[16px] font-extrabold tabular-nums">{inr(draftTotal)}</span>
+                      </span>
+                      <span className="grid h-9 w-9 place-items-center rounded-full bg-gradient-to-br from-rose-600 to-orange-500 text-[18px] shadow-lg shadow-rose-600/40">→</span>
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div className="flex flex-1 items-center justify-center p-6">
+                  <div className="text-center">
+                    <div className="text-[36px]">🎙️</div>
+                    <div className="mt-1 text-[13px] font-extrabold text-stone-700">Speak or type — items appear here</div>
+                    <div className="mt-0.5 text-[11px] text-stone-400">This list stays on screen the whole time — no scrolling</div>
+                  </div>
+                </div>
+              )}
+            </section>
+          </div>
+        </>
+      ) : (
+        <main className="mx-auto max-w-3xl px-4 pt-4 pb-10">
 
         {/* ---------- STEP: pay ---------- */}
         {step === "pay" ? (
@@ -852,26 +930,10 @@ export default function VoiceOrder() {
             </div>
           </div>
         ) : null}
-      </main>
+        </main>
+      )}
 
       {toast ? <Toast msg={toast.msg} tone={toast.tone} /> : null}
-
-      {/* sticky charge bar — big thumb target while the list is open */}
-      {step === "listen" && draft.length ? (
-        <div className="fixed inset-x-0 bottom-0 z-30 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-8 [background:linear-gradient(to_top,rgba(28,25,23,0.10),transparent)]">
-          <div className="mx-auto flex max-w-3xl items-center gap-2 rounded-[26px] bg-gradient-to-r from-stone-900 to-stone-800 p-2.5 text-white shadow-2xl shadow-stone-900/30">
-            <button onClick={() => setStep("pay")} className="flex min-h-[48px] flex-1 items-center justify-between gap-3 rounded-[20px] px-4 text-left transition active:scale-[0.98]">
-              <span>
-                <span className="block text-[10.5px] font-bold uppercase tracking-wider text-stone-400">
-                  {draftCount} item{draftCount > 1 ? "s" : ""} · {draftGroups.length} counter{draftGroups.length > 1 ? "s" : ""}
-                </span>
-                <span className="block text-[17px] font-extrabold tabular-nums">{inr(draftTotal)}</span>
-              </span>
-              <span className="grid h-8 w-8 place-items-center rounded-full bg-gradient-to-br from-rose-600 to-orange-500 text-[17px] shadow-lg shadow-rose-600/40">→</span>
-            </button>
-          </div>
-        </div>
-      ) : null}
 
       {/* hidden print strip — thermal-style slips the printer sees.
           Managed by useCounterBillPrint (counter-bills.tsx). */}

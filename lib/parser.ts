@@ -70,13 +70,15 @@ const PHRASE_FILLERS = [
   "lagana", "laga do", "bana do", "banao", "ready karo",
 ];
 const WORD_FILLERS = [
-  "please", "pls", "and", "aur", "hai", "bhi", "toh", "to", "then",
+  "please", "pls", "and", "aur", "hai", "hain", "bhi", "toh", "to", "then",
   "dena", "de", "ka", "ki", "ke", "ko", "se", "mera", "meri", "for",
   "order", "add", "want", "i", "need", "give", "get", "me", "my", "can",
   "plate", "plates", "pcs", "pc", "piece", "pieces", "portion", "portions",
   "bowl", "bowls", "cup", "cups", "glass", "glasses", "serving", "servings",
   "size", "make", "it", "them", "ya", "or", "also", "some",
   "plus", "mean", "matlab", "yaar", "bhaiya", "bhai",
+  // recognizers insert these constantly between the words that matter
+  "the", "with", "without", "na", "kuch",
 ];
 
 const SIZE_WORDS: Record<string, string> = {
@@ -100,16 +102,56 @@ const WORD_ALIASES: Record<string, string> = {
   satchwan: "schezwan", seshwan: "schezwan", sheshwan: "schezwan",
   suchwan: "schezwan", sachwan: "schezwan", shetwan: "schezwan",
   schezvan: "schezwan",
+  // …and how Indian English actually says it: the v/w swap, the dropped c,
+  // the trailing "-t" (Kannada-influenced "seshwant") — every one of these
+  // was heard at the counter or produced by the en-IN recognizer
+  sezwan: "schezwan", seswan: "schezwan", suchvan: "schezwan",
+  chezwan: "schezwan", seshvan: "schezwan", shesvan: "schezwan",
+  sesuvan: "schezwan", shazwan: "schezwan", sashwan: "schezwan",
+  seshwant: "schezwan", sashwant: "schezwan", schezwant: "schezwan",
+  sheshwant: "schezwan", suchwant: "schezwan",
+  sezvan: "schezwan", shezvan: "schezwan", suchuan: "schezwan",
+  sezchuan: "schezwan", saswan: "schezwan",
+  sesvan: "schezwan", shazvan: "schezwan", chesvan: "schezwan",
+  sheswan: "schezwan",
+  schezwin: "schezwan", schezween: "schezwan", schezwam: "schezwan",
+  sashwam: "schezwan", schezwann: "schezwan",
   // "chilli" — the one-l / double-l-y spellings recognizers love
   chili: "chilli", chilly: "chilli", chily: "chilli",
+  // "peri peri" — the Portuguese-Indian spellings recognizers produce
+  piri: "peri", perry: "peri",
   curacao: "curaçao", kuracao: "curaçao", kurakao: "curaçao", curaso: "curaçao",
   dahi: "dhahi", dhai: "dhahi",
   teramisu: "tiramisu", tiramasu: "tiramisu",
-  pau: "pav", baji: "bhaji", bhajee: "bhaji",
+  pau: "pav", pow: "pav", pov: "pav", baji: "bhaji", bhajee: "bhaji",
+  bel: "bhel", bail: "bhel",
   manchuriyan: "manchurian", manchurain: "manchurian",
-  gobhi: "gobi", burji: "bhurji", biriyani: "biryani",
+  gobhi: "gobi", cauliflower: "gobi", burji: "bhurji", biriyani: "biryani",
   fry: "fries", choko: "choco", chese: "cheese", shak: "shake",
-  kaapi: "coffee",
+  kaapi: "coffee", coffi: "coffee",
+  // how Indians SAY the dishes: Hindi/Kannada kitchen words the board
+  // spells in English — "anda bhurji", "aloo garlic shots", "veggie burger"
+  anda: "egg", aanda: "egg", aloo: "potato", batata: "potato",
+  veggie: "veg", wedge: "veg",
+  // dessert-bar spellings off the en-IN recognizer
+  deep: "dip", dipped: "dip", tip: "dip",
+  phil: "fill", feal: "fill",
+  biskof: "biscoff", biscof: "biscoff", biscough: "biscoff",
+  keywi: "kiwi", keewi: "kiwi", kiwie: "kiwi",
+  oro: "oreo",
+  browny: "brownie", brownee: "brownie",
+  marshmellow: "marshmallow", marshmello: "marshmallow", mashmallow: "marshmallow",
+  strawbery: "strawberry", strawberi: "strawberry", strawbary: "strawberry",
+  vanila: "vanilla", vannila: "vanilla", vanella: "vanilla",
+  nutela: "nutella", nuttela: "nutella",
+  watermalon: "watermelon", watermellon: "watermelon",
+  sandwitch: "sandwich", sandwidch: "sandwich", sanwich: "sandwich",
+  piza: "pizza", panir: "paneer", pannir: "paneer",
+  chikan: "chicken", kichen: "chicken", kitchn: "chicken", kitchen: "chicken",
+  nudles: "noodles", nuduls: "noodles", noodels: "noodles",
+  frie: "fries", frenc: "french",
+  delite: "delight", plater: "platter",
+  fushion: "fusion", role: "roll", kela: "banana",
 };
 
 /** Common spoken shorthands → full menu names (phrase-level swaps). */
@@ -139,14 +181,43 @@ const PHRASE_ALIASES: [string, string][] = [
   ["such one", "schezwan"],
   ["check one", "schezwan"],
   ["chews one", "schezwan"],
-  // compound words recognizers like to split
+  ["says one", "schezwan"],
+  ["says wan", "schezwan"],
+  ["sauce one", "schezwan"],
+  ["sauce wan", "schezwan"],
+  ["chess one", "schezwan"],
+  ["chess wan", "schezwan"],
+  ["such wan", "schezwan"],
+  ["schez one", "schezwan"],
+  ["ches one", "schezwan"],
+  ["chase one", "schezwan"],
+  // compound words recognizers like to split (plurals too)
   ["water melon", "watermelon"],
   ["straw berry", "strawberry"],
   ["blue berry", "blueberry"],
   ["pea nut", "peanut"],
   ["bisc off", "biscoff"],
   ["milk shake", "milkshake"],
+  ["milk shakes", "milkshake"],
+  ["pan cake", "pancake"],
+  ["pan cakes", "pancake"],
+  ["marsh mellow", "marshmallow"],
+  ["mash mellow", "marshmallow"],
+  ["nut tella", "nutella"],
+  ["new tella", "nutella"],
+  // Indian word order: the dish is "chilli chicken", not "chicken chilli" —
+  // longer forms first so the bare swap doesn't eat "…dry/gravy"
+  ["chicken chilli dry", "chilli chicken dry"],
+  ["chicken chilli gravy", "chilli chicken gravy"],
+  ["chicken chilli", "chilli chicken"],
+  // "ek" is Hindi "one", but the recognizer ALSO writes "egg" as "Ek" — and
+  // "one schezwan fried rice" names no real dish (only egg/chicken exist),
+  // so the egg reading wins: "to Ek seshwan fried rice" = 2 egg schezwan
+  ["ek schezwan", "egg schezwan"],
   // habitual long forms → the actual (single) menu item
+  ["kitkat milkshake", "kitkat shake"],
+  ["veggie burger", "veg classic burger"],
+  ["bail puri", "bhel puri"],
   ["chicken biryani", "biryani"],
   ["cold coffee", "coffee"],
   ["black coffee", "coffee"],
@@ -192,8 +263,23 @@ function findWordFirst(text: string, dict: Record<string, string>, from: number,
 function normalize(raw: string): string {
   let t = " " + raw.toLowerCase().replace(/[.,!?;:"']/g, " ").replace(/\s+/g, " ") + " ";
   for (const p of PHRASE_FILLERS) t = t.replaceAll(" " + p + " ", " ");
-  for (const [w, a] of Object.entries(WORD_ALIASES)) t = t.replaceAll(" " + w + " ", " " + a + " ");
-  for (const [from, to] of PHRASE_ALIASES) t = t.replaceAll(" " + from + " ", " " + to + " ");
+  // word-level aliases, TOKEN-wise and repeated: a single string-replace pass
+  // misses the second of two adjacent twins — "piri piri" must become
+  // "peri peri", but the space between the twins is eaten by match #1
+  for (let round = 0; round < 3; round++) {
+    const parts = t.split(" ");
+    if (parts.every((w) => WORD_ALIASES[w] === undefined)) break;
+    t = " " + parts.map((w) => WORD_ALIASES[w] ?? w).join(" ") + " ";
+  }
+  // phrase swaps, twice so back-to-back twins resolve too
+  for (let round = 0; round < 2; round++) {
+    let changed = false;
+    for (const [from, to] of PHRASE_ALIASES) {
+      const next = t.replaceAll(" " + from + " ", " " + to + " ");
+      if (next !== t) { t = next; changed = true; }
+    }
+    if (!changed) break;
+  }
   for (const [w, n] of Object.entries(NUMBER_WORDS)) {
     t = t.replace(new RegExp(`\\s${w}\\s`, "g"), ` ${n} `);
   }
@@ -267,7 +353,9 @@ interface FuzzyHit { base: string; start: number; end: number; heard: string }
  */
 const FUZZY_FULL_AVG = 0.78;
 const FUZZY_FULL_MIN = 0.65;
-const FUZZY_FULL_WEAK_MIN = 0.35; // one word may sink to this if the rest of a 3+ word name is near-exact
+const FUZZY_FULL_WEAK_MIN = 0.35; // (len >= 4) one word may sink to this if the rest of a 4+ word name is near-exact
+const FUZZY_FULL_WEAK3_MIN = 0.5;  // (len == 3) two exact words are weaker evidence — raise the bar,
+                                   // or "suchvan fried rice" sneak-matches "chicken fried rice"
 const FUZZY_PART_AVG = 0.9;
 const FUZZY_PART_MIN = 0.8;
 
@@ -286,12 +374,14 @@ function fuzzyFind(text: string, byBase: Map<string, MenuItemView[]>, consumed: 
   const bases = [...byBase.keys()].map((b) => ({ base: b, words: b.split(" ") }));
 
   // word tokens that survived the exact pass; digits and already-matched
-  // words act as segment breaks (a number is a quantity, not an item name)
+  // words act as segment breaks (a number is a quantity, not an item name).
+  // Size words break too — "large" qualifies the NEXT name, it is not part
+  // of one ("red velvet large" must fuzzy-match "red velvet" cleanly).
   const BREAK = "\u0002";
   const tokens: { w: string; s: number; e: number }[] = [];
   for (const m of text.matchAll(/\S+/g)) {
     const s = m.index!, e = s + m[0].length;
-    const isBreak = /^\d+$/.test(m[0]) || FUZZY_STOPWORDS.has(m[0]) || consumed.some(([cs, ce]) => s < ce && e > cs);
+    const isBreak = /^\d+$/.test(m[0]) || FUZZY_STOPWORDS.has(m[0]) || SIZE_WORDS[m[0]] !== undefined || consumed.some(([cs, ce]) => s < ce && e > cs);
     tokens.push({ w: isBreak ? BREAK : m[0], s, e });
   }
   const segments: { w: string; s: number; e: number }[][] = [];
@@ -325,19 +415,31 @@ function fuzzyFind(text: string, byBase: Map<string, MenuItemView[]>, consumed: 
               }
               const avg = sum / len;
               // "egg setchwan fried rice": 3 of 4 words exact, "schezwan" mangled
-              // beyond 0.65 — one such word is still convincing evidence in a
-              // 3+ word name, so let it through down to FUZZY_FULL_WEAK_MIN.
+              // beyond 0.65 — one such word is still convincing evidence when the
+              // name is long enough. In a 3-word name two of the words are often
+              // generic ("fried rice"), so the mangled word must carry more weight.
               const okMin =
                 min >= FUZZY_FULL_MIN ||
-                (len >= 3 && weak === 1 && min >= FUZZY_FULL_WEAK_MIN);
+                (len >= 4 && weak === 1 && min >= FUZZY_FULL_WEAK_MIN) ||
+                (len === 3 && weak === 1 && min >= FUZZY_FULL_WEAK3_MIN);
               if (avg >= FUZZY_FULL_AVG && okMin) cands.push({ score: avg + 0.2, base, li, ri: li + len - 1 });
             } else {
               // partial: align to an IN-ORDER subsequence of the base's words
               // (choose `len` positions out of words.length)
               const n = words.length;
+              // tail-skip guard: when the window does NOT cover the base's last
+              // word ("egg schezwan" ← "egg schezwan fried rice"), it only counts
+              // at the very END of the segment — otherwise the customer clearly
+              // said something else after it ("egg schezwan NOODLES" is not a
+              // dish) and must not silently become the fried rice.
+              const tailSkip = () => {
+                const lastPos = Math.max(...pick);
+                return lastPos < n - 1 && li + len < seg.length;
+              };
               const pick: number[] = [];
               const rec = (from: number, need: number) => {
                 if (need === 0) {
+                  if (tailSkip()) return;
                   let sum = 0, min = 1;
                   for (let k = 0; k < len; k++) {
                     const p = pairScore(seg[li + k].w, words[pick[k]]);
@@ -480,7 +582,20 @@ export function parseOrderText(raw: string, items: MenuItemView[]): VoiceParseRe
       const want = SIZE_WORDS[qual.word];
       const sib = siblings.find((s) => s.name.includes(`(${want})`));
       if (sib) { chosen = sib; defaultedVariant = false; }
-      else if (siblings.length <= 1) defaultedVariant = false; // no variants to check
+      else if (siblings.length > 1) {
+        // the spoken size doesn't exist for this dish — fall back to the
+        // closest one: "bada/large" over a Half/Full dish → Full, "half" over
+        // a Regular/Large dessert → Regular. Never silently take the first
+        // sibling ("bada gobi fried rice" used to become the Half!).
+        const prefers =
+          want === "Half" ? ["(Regular)", "(Half)", "(Full)", "(Large)"]
+                          : ["(Full)", "(Large)", "(Regular)", "(Half)"];
+        for (const p of prefers) {
+          const fallback = siblings.find((s) => s.name.includes(p));
+          if (fallback) { chosen = fallback; break; }
+        }
+        defaultedVariant = true;
+      } else defaultedVariant = false; // no variants to check
     } else if (siblings.length > 1) {
       const full = siblings.find((s) => s.name.includes("(Full)"));
       const reg = siblings.find((s) => s.name.includes("(Regular)"));

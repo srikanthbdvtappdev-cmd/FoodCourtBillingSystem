@@ -8,10 +8,11 @@
 #                     seed, so the change survives (always attempted; falls
 #                     back through signing-secret session → master password
 #                     → known shared password).
-#   - master password the OWNER-ONLY one from master-password.txt (stable,
-#                     never changeable from the UI) — used after the deploy
-#                     to verify the site, and by the owner as a login that
-#                     works no matter what staff does to the shared password.
+#   - master password the OWNER-ONLY one. If master-password.txt (plaintext)
+#                     exists it is (re)set from it; otherwise the hash is
+#                     carried over from the local data/c3l.db (or the previous
+#                     stage seed) so the owner's master password keeps working
+#                     even when the sandbox holding the plaintext was recycled.
 #
 # Secrets live in .zcode-site/ and are backed up to data/deploy-secrets/
 # (survives .zcode-site clears; never packaged into the source zip).
@@ -43,11 +44,21 @@ if [ ! -f "$SECRETS_DIR/admin-password.txt" ] && [ ! -f "$SECRET_BACKUP/admin-pa
 fi
 recover admin-password.txt true
 recover master-password.txt true
-if [ ! -s "$SECRETS_DIR/master-password.txt" ]; then
-  echo "missing $SECRETS_DIR/master-password.txt (and no backup)"; exit 1
-fi
 PW=$(cat "$SECRETS_DIR/admin-password.txt")
-MASTER_PW=$(cat "$SECRETS_DIR/master-password.txt")
+if [ -s "$SECRETS_DIR/master-password.txt" ]; then
+  MASTER_PW=$(cat "$SECRETS_DIR/master-password.txt")
+else
+  # plaintext lost (sandbox recycled) — the hash in the local shop database
+  # (or the previous stage seed) keeps the same owner master password alive
+  MASTER_SRC=""
+  [ -f data/c3l.db ] && MASTER_SRC=data/c3l.db
+  [ -z "$MASTER_SRC" ] && [ -f "$SECRETS_DIR/stage/seed/c3l.db" ] && MASTER_SRC="$SECRETS_DIR/stage/seed/c3l.db"
+  if [ -z "$MASTER_SRC" ]; then
+    echo "missing master-password.txt and no local db to carry the hash from"; exit 1
+  fi
+  MASTER_PW=""
+  echo "==> master password plaintext unavailable — will carry the HASH from $MASTER_SRC"
+fi
 
 if [ ! -f "$SECRETS_DIR/auth-secret.txt" ]; then
   mkdir -p "$SECRETS_DIR"
@@ -74,8 +85,10 @@ AUTH_SECRET=$(cat "$SECRETS_DIR/auth-secret.txt")
 
 mkdir -p "$SECRET_BACKUP"
 cp "$SECRETS_DIR/admin-password.txt" "$SECRET_BACKUP/admin-password.txt"
-cp "$SECRETS_DIR/master-password.txt" "$SECRET_BACKUP/master-password.txt"
 cp "$SECRETS_DIR/auth-secret.txt" "$SECRET_BACKUP/auth-secret.txt"
+if [ -s "$SECRETS_DIR/master-password.txt" ]; then
+  cp "$SECRETS_DIR/master-password.txt" "$SECRET_BACKUP/master-password.txt"
+fi
 
 echo "==> production build"
 npm run build >/tmp/c3l-build.log 2>&1 || { tail -20 /tmp/c3l-build.log; exit 1; }
@@ -90,7 +103,11 @@ C3L_SQLITE_PATH=.zcode-site/stage/seed/c3l.db npx tsx scripts/seed-sqlite.ts --r
 
 echo "==> set admin password + stable session secret + owner-only master password"
 node scripts/set-stage-admin-pw.mjs .zcode-site/stage/seed/c3l.db "$PW" "$AUTH_SECRET" >/dev/null
-node scripts/set-master-password.mjs .zcode-site/stage/seed/c3l.db "$MASTER_PW" >/dev/null
+if [ -n "$MASTER_PW" ]; then
+  node scripts/set-master-password.mjs .zcode-site/stage/seed/c3l.db "$MASTER_PW" >/dev/null
+else
+  node scripts/copy-master-hash.mjs "$MASTER_SRC" .zcode-site/stage/seed/c3l.db
+fi
 
 # ---- ALWAYS preserve the live shared-admin password (it may have been changed
 # ---- in Settings). Try signing-secret session, then master, then known pw.
@@ -100,7 +117,8 @@ if [ "${C3L_FORCE_DEPLOY:-0}" != "1" ]; then
   for attempt in "secret" "master" "password"; do
     case "$attempt" in
       secret)  ARGS=(--secret "$AUTH_SECRET"); WHAT="signing-secret session" ;;
-      master)  ARGS=(--password "$MASTER_PW"); WHAT="master password" ;;
+      master)  [ -z "$MASTER_PW" ] && continue
+               ARGS=(--password "$MASTER_PW"); WHAT="master password" ;;
       password) ARGS=(--password "$PW");        WHAT="known shared password" ;;
     esac
     if node scripts/preserve-live-password.mjs .zcode-site/stage/seed/c3l.db "$SITE_URL" "${ARGS[@]}" >/tmp/c3l-preserve.json 2>/tmp/c3l-preserve-err.json; then
@@ -171,12 +189,16 @@ node skills/site-deploy/scripts/zcode-site.mjs deploy .zcode-site/stage
 # ---- post-deploy verification ----
 echo "==> verify live site"
 sleep 5
-MASTER_LOGIN=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 -X POST "$SITE_URL/api/auth/login" \
-  -H "Content-Type: application/json" -d "{\"username\":\"admin\",\"password\":\"$MASTER_PW\"}" || echo "NET")
-if [ "$MASTER_LOGIN" = "200" ]; then
-  echo "    master password login OK (owner credential verified)"
+if [ -n "$MASTER_PW" ]; then
+  MASTER_LOGIN=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 -X POST "$SITE_URL/api/auth/login" \
+    -H "Content-Type: application/json" -d "{\"username\":\"admin\",\"password\":\"$MASTER_PW\"}" || echo "NET")
+  if [ "$MASTER_LOGIN" = "200" ]; then
+    echo "    master password login OK (owner credential verified)"
+  else
+    echo "    !! WARNING: master login returned HTTP $MASTER_LOGIN — check $SITE_URL/admin"
+  fi
 else
-  echo "    !! WARNING: master login returned HTTP $MASTER_LOGIN — check $SITE_URL/admin"
+  echo "    master password: hash carried over (plaintext not held here) — verify with the owner's own master login"
 fi
 if [ "${PRESERVED:-}" != "" ]; then
   echo "    shared admin password was preserved from the live site"
