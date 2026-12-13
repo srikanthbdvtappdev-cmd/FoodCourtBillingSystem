@@ -86,12 +86,30 @@ const SIZE_WORDS: Record<string, string> = {
   large: "Large", bada: "Large", bade: "Large",
 };
 
-/** How people SAY items vs how the board SPELLS them (word-level swaps). */
+/**
+ * How people (and speech recognizers) SAY items vs how the board SPELLS them.
+ * Word-level swaps — applied before the exact pass, so a heard spelling that is
+ * listed here matches the board name directly (no fuzzy guessing involved).
+ */
 const WORD_ALIASES: Record<string, string> = {
   poori: "puri", chaat: "chat", chai: "tea",
-  kebab: "kabab", kabaab: "kabab", shezwan: "schezwan",
-  curacao: "curaçao", dahi: "dhahi",
+  kebab: "kabab", kabaab: "kabab", kabob: "kabab",
+  // "schezwan" — however the recognizer spells it, it is this stall's word
+  shezwan: "schezwan", szechwan: "schezwan", szechuan: "schezwan",
+  schezuan: "schezwan", schezwuan: "schezwan", setchwan: "schezwan",
+  satchwan: "schezwan", seshwan: "schezwan", sheshwan: "schezwan",
+  suchwan: "schezwan", sachwan: "schezwan", shetwan: "schezwan",
+  schezvan: "schezwan",
+  // "chilli" — the one-l / double-l-y spellings recognizers love
+  chili: "chilli", chilly: "chilli", chily: "chilli",
+  curacao: "curaçao", kuracao: "curaçao", kurakao: "curaçao", curaso: "curaçao",
+  dahi: "dhahi", dhai: "dhahi",
   teramisu: "tiramisu", tiramasu: "tiramisu",
+  pau: "pav", baji: "bhaji", bhajee: "bhaji",
+  manchuriyan: "manchurian", manchurain: "manchurian",
+  gobhi: "gobi", burji: "bhurji", biriyani: "biryani",
+  fry: "fries", choko: "choco", chese: "cheese", shak: "shake",
+  kaapi: "coffee",
 };
 
 /** Common spoken shorthands → full menu names (phrase-level swaps). */
@@ -105,6 +123,8 @@ const PHRASE_ALIASES: [string, string][] = [
   ["gobi rice", "gobi fried rice"],
   ["egg rice", "egg fried rice"],
   ["chicken rice", "chicken fried rice"],
+  ["egg schezwan rice", "egg schezwan fried rice"],
+  ["chicken schezwan rice", "chicken schezwan fried rice"],
   ["bun maska", "classic bun maska"],
   ["oreo shake", "oreo milkshake"],
   ["chocolate shake", "chocolate milkshake"],
@@ -114,6 +134,24 @@ const PHRASE_ALIASES: [string, string][] = [
   ["tira misu", "tiramisu"],
   ["tirami soup", "tiramisu"],
   ["tear a misu", "tiramisu"],
+  // "schezwan" as recognizers split it (runs before number words, so no stray "one"→1)
+  ["schez wan", "schezwan"],
+  ["such one", "schezwan"],
+  ["check one", "schezwan"],
+  ["chews one", "schezwan"],
+  // compound words recognizers like to split
+  ["water melon", "watermelon"],
+  ["straw berry", "strawberry"],
+  ["blue berry", "blueberry"],
+  ["pea nut", "peanut"],
+  ["bisc off", "biscoff"],
+  ["milk shake", "milkshake"],
+  // habitual long forms → the actual (single) menu item
+  ["chicken biryani", "biryani"],
+  ["cold coffee", "coffee"],
+  ["black coffee", "coffee"],
+  ["masala chai", "tea"],
+  ["masala tea", "tea"],
 ];
 
 interface Found {
@@ -229,6 +267,7 @@ interface FuzzyHit { base: string; start: number; end: number; heard: string }
  */
 const FUZZY_FULL_AVG = 0.78;
 const FUZZY_FULL_MIN = 0.65;
+const FUZZY_FULL_WEAK_MIN = 0.35; // one word may sink to this if the rest of a 3+ word name is near-exact
 const FUZZY_PART_AVG = 0.9;
 const FUZZY_PART_MIN = 0.8;
 
@@ -279,13 +318,19 @@ function fuzzyFind(text: string, byBase: Map<string, MenuItemView[]>, consumed: 
             if (len > words.length) continue;
             if (len === words.length) {
               // full-name match — every word aligned 1:1
-              let sum = 0, min = 1;
+              let sum = 0, min = 1, weak = 0;
               for (let k = 0; k < len; k++) {
                 const p = pairScore(seg[li + k].w, words[k]);
-                sum += p; if (p < min) min = p;
+                sum += p; if (p < min) min = p; if (p < FUZZY_FULL_MIN) weak++;
               }
               const avg = sum / len;
-              if (avg >= FUZZY_FULL_AVG && min >= FUZZY_FULL_MIN) cands.push({ score: avg + 0.2, base, li, ri: li + len - 1 });
+              // "egg setchwan fried rice": 3 of 4 words exact, "schezwan" mangled
+              // beyond 0.65 — one such word is still convincing evidence in a
+              // 3+ word name, so let it through down to FUZZY_FULL_WEAK_MIN.
+              const okMin =
+                min >= FUZZY_FULL_MIN ||
+                (len >= 3 && weak === 1 && min >= FUZZY_FULL_WEAK_MIN);
+              if (avg >= FUZZY_FULL_AVG && okMin) cands.push({ score: avg + 0.2, base, li, ri: li + len - 1 });
             } else {
               // partial: align to an IN-ORDER subsequence of the base's words
               // (choose `len` positions out of words.length)
@@ -531,8 +576,9 @@ export function suggest(leftover: string, items: MenuItemView[], exclude: Set<nu
       const qtoks = q.split(" ");
       for (const t of n.split(" ")) {
         if (qtoks.some((x) => x.length > 2 && (t.startsWith(x) || x.startsWith(t)))) score += 2;
-        // near-sound: "pari" should still suggest Pani Puri / Peri Peri Fries
-        if (qtoks.some((x) => x.length >= 4 && pairScore(x, t) >= 0.8)) score += 3;
+        // near-sound: "pari" should still suggest Pani Puri / Peri Peri Fries;
+        // "setchwan"-grade drift (≈0.55) must still surface Egg Schezwan Fried Rice
+        if (qtoks.some((x) => x.length >= 4 && pairScore(x, t) >= 0.55)) score += 3;
       }
       return { i, score };
     })

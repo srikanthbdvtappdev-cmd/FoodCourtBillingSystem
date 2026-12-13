@@ -44,6 +44,24 @@ t("fruit chat", "Fruit Chaat x1 [fuzzy:\"fruit chat\"]");
 t("fruit chaat", "Fruit Chaat x1 [fuzzy:\"fruit chat\"]");
 t("brownie stick", "Brownie Stick x1"); // exact regression
 
+console.log("\n=== schezwan however the recognizer spells it ===");
+t("egg schezwan fried rice", "Egg Schezwan Fried Rice x1");
+t("egg schezuan fried rice", "Egg Schezwan Fried Rice x1");
+t("egg setchwan fried rice", "Egg Schezwan Fried Rice x1");
+t("egg szechwan fried rice", "Egg Schezwan Fried Rice x1");
+t("egg seshwan fried rice", "Egg Schezwan Fried Rice x1");
+t("egg sashwam fried rice", "Egg Schezwan Fried Rice x1 [fuzzy:\"egg sashwam fried rice\"]");
+t("egg schez wan fried rice", "Egg Schezwan Fried Rice x1");
+t("egg such one fried rice", "Egg Schezwan Fried Rice x1");
+t("egg check one fried rice", "Egg Schezwan Fried Rice x1");
+t("2 egg setchwan fried rice", "Egg Schezwan Fried Rice x2");
+t("chicken setchwan fried rice", "Chicken Schezwan Fried Rice x1");
+t("chicken schezwan chilly", "Chicken Schezwan Chilli x1");
+t("chili chicken dry", "Chilli Chicken Dry (Full) x1");
+t("chilly chicken gravy", "Chilli Chicken Gravy (Full) x1");
+t("egg schezwan rice", "Egg Schezwan Fried Rice x1");
+t("do egg setchwan fried rice aur teen panner burger", "Egg Schezwan Fried Rice x2 + Paneer Burger x3 [fuzzy:\"panner burger\"]");
+
 console.log("\n=== gap/partial matches (fixes pre-existing misses) ===");
 t("blue mojito", "Blue Curaçao Mojito x1 [fuzzy:\"blue mojito\"]");
 t("banana chocolate", "Banana Chocolate Bun x1 [fuzzy:\"banana chocolate\"]");
