@@ -325,7 +325,7 @@ export default function VoiceOrder() {
     setListening(ok);
     if (!ok) {
       listeningRef.current = false;
-      setMicErr("Couldn’t start the mic. Reload the page, or check mic permission in the browser. The type box below still works.");
+      setMicErr("Couldn’t start the mic. Reload the page, or check mic permission in the browser. The search box at the top still works.");
     }
   };
   const stopListening = () => {
@@ -542,17 +542,63 @@ export default function VoiceOrder() {
         <>
           {/* LEFT: the mic rail — all input controls in minimum space.
               RIGHT: the order list — most of the screen, always visible. */}
-          <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+          <div className="flex min-h-0 flex-1 flex-row">
 
-            {/* ---------- LEFT RAIL — mic + type box, as narrow as usable ---------- */}
-            <div className="flex min-h-0 flex-1 flex-col gap-2.5 border-b border-stone-200 bg-stone-50/60 p-2.5 md:w-60 md:flex-none md:border-b-0 md:border-r">
+            {/* ---------- LEFT RAIL — mic + type box, as narrow as usable.
+                 Side-by-side in BOTH orientations: portrait tablets are
+                 narrower than the md: breakpoint, so the rail is fixed-width
+                 at every size (w-48 portrait → w-60 landscape). ---------- */}
+            <div className="flex min-h-0 w-48 flex-none flex-col gap-2.5 border-r border-stone-200 bg-stone-50/60 p-2.5 md:w-60">
+
+              {/* menu search — FIRST thing in the rail, pinned at the top.
+                  Live autocomplete; the picker opens to the RIGHT, over the
+                  list, so the narrow rail never clips it. */}
+              <div className="shrink-0">
+                <div className="relative">
+                  <input
+                    ref={typeInputRef}
+                    value={typed}
+                    onChange={(e) => { setTyped(e.target.value); setSugOpen(true); setSugIdx(0); }}
+                    onKeyDown={onTypeKeyDown}
+                    onBlur={() => setTimeout(() => setSugOpen(false), 150)}
+                    placeholder="Search — 2 masala puri"
+                    className="w-full rounded-2xl border border-stone-200 bg-white px-3 py-2.5 text-[12.5px] outline-none focus:border-rose-400 focus:ring-4 focus:ring-rose-100"
+                  />
+                  {sugOpen && suggestions.length ? (
+                    <div className="absolute top-0 left-full z-30 ml-2 w-72 max-w-[calc(100vw-13.5rem)] overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-xl md:w-80 md:max-w-[calc(100vw-17.5rem)]">
+                      {suggestions.map((s, i) => (
+                        <button
+                          key={s.item.id}
+                          onClick={() => pickSuggestion(s)}
+                          onMouseEnter={() => setSugIdx(i)}
+                          className={`flex w-full items-center gap-3 px-3 py-2.5 text-left ${i === sugIdx ? "bg-rose-50" : "bg-white"} active:bg-rose-100`}
+                        >
+                          <span className="h-7 w-7 shrink-0 overflow-hidden rounded-lg bg-stone-100">
+                            <FoodPhoto src={foodImageFor(s.item.name)} alt={s.item.name} emoji={s.item.stall_emoji ?? "🍽️"} className="!h-7 !w-7" />
+                          </span>
+                          <span className="flex-1">
+                            <span className="block text-[12.5px] font-bold leading-tight text-stone-900">{s.item.name}</span>
+                            <span className="block text-[10.5px] text-stone-500">{s.item.stall_name} · {inr(s.item.price)}</span>
+                          </span>
+                          <TypeBadge type={s.item.type} />
+                          <span className="rounded-xl bg-stone-900 px-2.5 py-1 text-[11px] font-extrabold text-white">+ ×{s.qty}</span>
+                        </button>
+                      ))}
+                      <div className="border-t border-stone-100 px-3 py-1.5 text-[10.5px] font-semibold text-stone-400">
+                        ↑↓ move · Enter adds the highlighted item · Esc closes
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+                <button onClick={applyTyped} className="btn-dark mt-1.5 w-full !min-h-[38px] !text-[12px]">Add ⏎</button>
+              </div>
 
               {/* mic — compact and centered; the button IS the control */}
               <div className="card shrink-0 flex flex-col items-center gap-2 p-3 text-center">
                 <button
                   onClick={() => {
                     if (!supported) {
-                      flash("This browser can’t do speech recognition — open the app in Chrome or Edge, or use the type box below.", "info");
+                      flash("This browser can’t do speech recognition — open the app in Chrome or Edge, or use the search box above.", "info");
                       return;
                     }
                     if (listening) stopListening();
@@ -611,7 +657,7 @@ export default function VoiceOrder() {
                 ) : null}
                 {!supported ? (
                   <div className="shrink-0 rounded-2xl bg-amber-50 px-3 py-2.5 text-[10px] font-semibold text-amber-800">
-                    This browser doesn’t support speech recognition. Use the type box below, or open this page in Chrome/Edge.
+                    This browser doesn’t support speech recognition. Use the search box above, or open this page in Chrome/Edge.
                   </div>
                 ) : null}
                 {heard.length && (listening || interim) ? (
@@ -673,53 +719,10 @@ export default function VoiceOrder() {
                   </div>
                 ) : null}
               </div>
-
-              {/* type fallback with live autocomplete — pinned at the rail
-                  bottom; on wide screens the picker opens to the RIGHT, over
-                  the list, so the narrow rail never clips it */}
-              <div className="shrink-0">
-                <div className="relative">
-                  <input
-                    ref={typeInputRef}
-                    value={typed}
-                    onChange={(e) => { setTyped(e.target.value); setSugOpen(true); setSugIdx(0); }}
-                    onKeyDown={onTypeKeyDown}
-                    onBlur={() => setTimeout(() => setSugOpen(false), 150)}
-                    placeholder="Type to add — 2 masala puri and 1 cheese pav bhaji"
-                    className="w-full rounded-2xl border border-stone-200 bg-white px-3 py-2.5 text-[12.5px] outline-none focus:border-rose-400 focus:ring-4 focus:ring-rose-100"
-                  />
-                  {sugOpen && suggestions.length ? (
-                    <div className="absolute bottom-full left-0 right-0 z-30 mb-1.5 overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-xl md:bottom-0 md:left-full md:right-auto md:mb-0 md:ml-2 md:w-80">
-                      {suggestions.map((s, i) => (
-                        <button
-                          key={s.item.id}
-                          onClick={() => pickSuggestion(s)}
-                          onMouseEnter={() => setSugIdx(i)}
-                          className={`flex w-full items-center gap-3 px-3 py-2.5 text-left ${i === sugIdx ? "bg-rose-50" : "bg-white"} active:bg-rose-100`}
-                        >
-                          <span className="h-7 w-7 shrink-0 overflow-hidden rounded-lg bg-stone-100">
-                            <FoodPhoto src={foodImageFor(s.item.name)} alt={s.item.name} emoji={s.item.stall_emoji ?? "🍽️"} className="!h-7 !w-7" />
-                          </span>
-                          <span className="flex-1">
-                            <span className="block text-[12.5px] font-bold leading-tight text-stone-900">{s.item.name}</span>
-                            <span className="block text-[10.5px] text-stone-500">{s.item.stall_name} · {inr(s.item.price)}</span>
-                          </span>
-                          <TypeBadge type={s.item.type} />
-                          <span className="rounded-xl bg-stone-900 px-2.5 py-1 text-[11px] font-extrabold text-white">+ ×{s.qty}</span>
-                        </button>
-                      ))}
-                      <div className="border-t border-stone-100 px-3 py-1.5 text-[10.5px] font-semibold text-stone-400">
-                        ↑↓ move · Enter adds the highlighted item · Esc closes
-                      </div>
-                    </div>
-                  ) : null}
-                </div>
-                <button onClick={applyTyped} className="btn-dark mt-1.5 w-full !min-h-[38px] !text-[12px]">Add ⏎</button>
-              </div>
             </div>
 
             {/* ---------- RIGHT PANEL — the order list gets most of the screen ---------- */}
-            <section className="flex min-h-0 min-w-0 shrink-0 flex-col md:flex-1">
+            <section className="flex min-h-0 min-w-0 flex-1 flex-col">
               {draft.length ? (
                 <>
                   <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 pt-2.5">
@@ -733,7 +736,7 @@ export default function VoiceOrder() {
                       <button onClick={() => setDraft([])} className="text-[10.5px] font-bold text-rose-600">Clear</button>
                     </div>
                   </div>
-                  <div ref={listRef} className="min-h-0 max-h-[30vh] flex-1 overflow-y-auto overscroll-contain px-2 pt-1 md:max-h-none md:px-3">
+                  <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pt-1 md:px-3">
                     {draftGroups.map(([stall, rows]) => (
                       <div key={stall} className="mb-2 last:mb-0">
                         <div className="flex items-center justify-between gap-2 rounded-xl bg-stone-100/90 px-3 py-1.5">
@@ -744,28 +747,31 @@ export default function VoiceOrder() {
                           <div
                             key={d.item.id}
                             data-row={d.item.id}
-                            className={`flex items-center gap-3 rounded-xl border-b border-stone-100 px-1.5 py-2.5 last:border-0 ${flashIds.has(d.item.id) ? "row-flash" : ""}`}
+                            className={`flex items-center gap-2 rounded-xl border-b border-stone-100 px-1.5 py-2 last:border-0 ${flashIds.has(d.item.id) ? "row-flash" : ""}`}
                           >
-                            <span className="h-7 w-7 shrink-0 overflow-hidden rounded-xl bg-stone-100">
+                            {/* photo only when there is room (landscape);
+                                portrait rows prioritise the readable name */}
+                            <span className="hidden h-7 w-7 shrink-0 overflow-hidden rounded-xl bg-stone-100 md:block">
                               <FoodPhoto src={foodImageFor(d.item.name)} alt={d.item.name} emoji={d.item.stall_emoji ?? "🍽️"} className="!h-7 !w-7" />
                             </span>
                             <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-2">
-                                <span className="truncate font-bold leading-tight text-stone-900">{d.item.name}</span>
+                              {/* name: wraps to 2 lines in the narrow portrait
+                                  panel (min-w-0 + flex-1 stops the flex
+                                  min-width collapse that crushed names) */}
+                              <span className="block text-[14px] font-bold leading-tight text-stone-900">{d.item.name}</span>
+                              <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10.5px] text-stone-500">
                                 <TypeBadge type={d.item.type} />
-                              </div>
-                              <div className="text-[10.5px] text-stone-500">
-                                {inr(d.item.price)} each
-                                {d.defaultedVariant ? <span className="ml-1 text-amber-600">· check size</span> : null}
-                                {d.fuzzyHeard ? <span className="ml-1 text-amber-600" title="Matched by sound — check this is the item you meant">· heard “{d.fuzzyHeard}”</span> : null}
+                                <span className="shrink-0">{inr(d.item.price)} each</span>
+                                {d.defaultedVariant ? <span className="text-amber-600">· check size</span> : null}
+                                {d.fuzzyHeard ? <span className="text-amber-600" title="Matched by sound — check this is the item you meant">· heard “{d.fuzzyHeard}”</span> : null}
                               </div>
                             </div>
-                            <div className="flex items-center gap-1 rounded-full border border-stone-200 p-1">
+                            <div className="flex shrink-0 items-center gap-1 rounded-full border border-stone-200 p-1">
                               <button onClick={() => changeQty(i, -1)} className="grid h-6 w-7 place-items-center text-[17px] font-black text-stone-600 active:scale-90">−</button>
-                              <span className="w-6 text-center text-[13.5px] font-extrabold tabular-nums">{d.qty}</span>
+                              <span className="w-5 text-center text-[13.5px] font-extrabold tabular-nums">{d.qty}</span>
                               <button onClick={() => changeQty(i, 1)} className="grid h-6 w-7 place-items-center text-[17px] font-black text-stone-600 active:scale-90">+</button>
                             </div>
-                            <div className="w-16 shrink-0 text-right text-[13.5px] font-extrabold tabular-nums">{inr(d.qty * d.item.price)}</div>
+                            <div className="w-12 shrink-0 text-right text-[13.5px] font-extrabold tabular-nums">{inr(d.qty * d.item.price)}</div>
                           </div>
                         ))}
                       </div>

@@ -19,6 +19,19 @@ interface Bootstrap {
 const CART_KEY = "c3l_cart_v1";
 type CartMap = Record<number, number>;
 
+/** starred items — kept on this device (survives redeploys, which reset the DB) */
+const FAV_KEY = "c3l_favs_v1";
+
+function loadFavs(): Record<number, true> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(FAV_KEY) ?? "[]");
+    if (Array.isArray(raw)) {
+      return Object.fromEntries(raw.filter((n): n is number => typeof n === "number").map((n) => [n, true as const]));
+    }
+  } catch {}
+  return {};
+}
+
 /** pastel tile per stall so item cards are scannable at a glance */
 const STALL_TONES = [
   "from-rose-100 to-orange-50 text-rose-600",
@@ -40,6 +53,8 @@ export default function OrderScreen() {
   const [q, setQ] = useState("");
   const [stallFilter, setStallFilter] = useState(0);
   const [typeFilter, setTypeFilter] = useState<"all" | FoodType>("all");
+  const [favOnly, setFavOnly] = useState(false);
+  const [favs, setFavs] = useState<Record<number, true>>({});
   const [cart, setCart] = useState<CartMap>({});
   const [cartOpen, setCartOpen] = useState(false);
   const [toast, setToast] = useState<{ msg: string; tone: "ok" | "err" | "info" } | null>(null);
@@ -64,7 +79,25 @@ export default function OrderScreen() {
       .then(setBoot)
       .catch(() => setLoadErr("Could not load the menu. Please refresh."));
     setCart(loadCart());
+    setFavs(loadFavs());
   }, []);
+
+  // persist stars — but skip the very first run (favs is still empty before
+  // loadFavs() lands, and writing then would wipe the saved stars)
+  const favsHydrated = useRef(false);
+  useEffect(() => {
+    if (!favsHydrated.current) { favsHydrated.current = true; return; }
+    try { localStorage.setItem(FAV_KEY, JSON.stringify(Object.keys(favs).map(Number))); } catch {}
+  }, [favs]);
+
+  const toggleFav = (id: number) => {
+    setFavs((f) => {
+      const next = { ...f };
+      if (next[id]) delete next[id];
+      else next[id] = true;
+      return next;
+    });
+  };
 
   // cart arrived from the voice screen?
   useEffect(() => {
@@ -100,14 +133,16 @@ export default function OrderScreen() {
     if (!boot) return [];
     const needle = q.trim().toLowerCase();
     return boot.items.filter((i) => {
-      if (stallFilter && i.stall_id !== stallFilter) return false;
+      if (favOnly ? !favs[i.id] : stallFilter && i.stall_id !== stallFilter) return false;
       if (typeFilter !== "all" && i.type !== typeFilter) return false;
       if (needle) {
         if (!i.name.toLowerCase().includes(needle)) return false;
       }
       return true;
     });
-  }, [boot, q, stallFilter, typeFilter]);
+  }, [boot, q, stallFilter, typeFilter, favOnly, favs]);
+
+  const favCount = Object.keys(favs).length;
 
   const addItem = (id: number, delta: number) => {
     const next = { ...cart };
@@ -261,11 +296,18 @@ export default function OrderScreen() {
 
         {/* filters — big thumb-friendly chips with live item counts */}
         <div className="mx-auto flex max-w-7xl items-center gap-2 overflow-x-auto no-scrollbar px-4 pb-3">
+          <button
+            onClick={() => setFavOnly((v) => !v)}
+            className={`chip shrink-0 !py-1.5 !text-[12.5px] ${favOnly ? "chip-on" : "chip-off"}`}
+          >
+            <span className="text-[13.5px]">⭐</span> Favs
+            <span className={`rounded-full px-2 py-0.5 text-[10.5px] font-extrabold tabular-nums ${favOnly ? "bg-white/25 text-white" : "bg-stone-100 text-stone-500"}`}>{favCount}</span>
+          </button>
           {stalls.map((s) => {
-            const on = stallFilter === s.id;
+            const on = !favOnly && stallFilter === s.id;
             const count = s.id === 0 ? boot.items.length : boot.items.filter((i) => i.stall_id === s.id).length;
             return (
-              <button key={s.id} onClick={() => setStallFilter(s.id)} className={`chip shrink-0 !py-1.5 !text-[12.5px] ${on ? "chip-on" : "chip-off"}`}>
+              <button key={s.id} onClick={() => { setStallFilter(s.id); setFavOnly(false); }} className={`chip shrink-0 !py-1.5 !text-[12.5px] ${on ? "chip-on" : "chip-off"}`}>
                 <span className="text-[13.5px]">{s.emoji ?? "🍽️"}</span> {s.name}
                 <span className={`rounded-full px-2 py-0.5 text-[10.5px] font-extrabold tabular-nums ${on ? "bg-white/25 text-white" : "bg-stone-100 text-stone-500"}`}>{count}</span>
               </button>
@@ -283,15 +325,24 @@ export default function OrderScreen() {
       {/* ---------- item grid ---------- */}
       <main className="mx-auto max-w-7xl px-4 pt-4">
         {filtered.length === 0 ? (
+          favOnly && favCount === 0 ? (
+            <EmptyState
+              emoji="⭐"
+              title="No favorites yet"
+              hint="Tap the ☆ on any dish to pin it here — your fastest sellers, one tap away."
+            />
+          ) : (
           <EmptyState
             emoji="🔍"
             title="No matching items"
             hint={`Nothing found for “${q || "…"}”. Check the spelling — or open 🎙 Counter voice and repeat the order there.`}
           />
+          )
         ) : (
           <>
             <div className="mb-2 px-1 text-[11px] font-semibold text-stone-500">
               {filtered.length} item{filtered.length > 1 ? "s" : ""}
+              {favOnly ? " in favorites" : ""}
               {q ? ` for “${q}”` : ""}
             </div>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:gap-4 lg:grid-cols-4 xl:grid-cols-5">
@@ -315,9 +366,23 @@ export default function OrderScreen() {
                       )}
                       <span className="absolute left-2 top-2"><VegMark type={i.type} /></span>
                       {qty > 0 ? (
-                        <span key={qty} className="animate-pop absolute right-2 top-2 grid h-6 min-w-6 place-items-center rounded-full bg-gradient-to-br from-rose-600 to-orange-500 px-2 text-[13.5px] font-extrabold text-white shadow-lg shadow-rose-600/40 ring-2 ring-white">{qty}</span>
+                        <span key={qty} className="animate-pop absolute bottom-2 right-2 grid h-6 min-w-6 place-items-center rounded-full bg-gradient-to-br from-rose-600 to-orange-500 px-2 text-[13.5px] font-extrabold text-white shadow-lg shadow-rose-600/40 ring-2 ring-white">{qty}</span>
                       ) : null}
                       <span className="absolute bottom-2 left-2 rounded-full bg-white/95 px-2 py-0.5 text-[12.5px] font-extrabold tabular-nums text-stone-900 shadow-md backdrop-blur-sm">{inr(i.price)}</span>
+                    </button>
+                    {/* star — favorite toggle; sits over the photo corner but is a
+                        SIBLING of the photo button (buttons can't nest) */}
+                    <button
+                      onClick={() => toggleFav(i.id)}
+                      aria-pressed={!!favs[i.id]}
+                      aria-label={favs[i.id] ? `Remove ${i.name} from favorites` : `Add ${i.name} to favorites`}
+                      className={`absolute right-2 top-2 z-10 grid h-7 w-7 place-items-center rounded-full text-[15px] shadow-md transition active:scale-90 ${
+                        favs[i.id]
+                          ? "bg-amber-400 text-white shadow-amber-500/40"
+                          : "bg-white/90 text-stone-400 backdrop-blur-sm"
+                      }`}
+                    >
+                      {favs[i.id] ? "★" : "☆"}
                     </button>
                     {/* name + add */}
                     <div className="flex flex-1 flex-col gap-2 p-3">
