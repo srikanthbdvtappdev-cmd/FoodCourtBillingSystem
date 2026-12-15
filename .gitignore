@@ -1,7 +1,13 @@
-skills/
 node_modules/
-.zcode-site/
 .next/
-tool-results/
-# local shop database + deploy secrets (admin password, session-signing key)
+out/
+
+# local database (created by `npm run seed` or first run)
 data/
+
+# secrets — never commit
+.env
+.env*.local
+
+*.tsbuildinfo
+.DS_Store

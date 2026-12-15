@@ -9,9 +9,20 @@ export const dynamic = "force-dynamic";
  * after checking the money arrived. Only allowed from awaiting_payment, so a
  * random visitor can’t mutate preparing/completed orders. Everything else
  * (cancel, prepare, complete) still requires the admin session.
+ *
+ * Optional body { method?: "upi" | "cash" } so phone orders paid with cash at
+ * the counter print “Paid by CASH” (default stays UPI — the counter screens
+ * don’t send a body).
  */
-export async function POST(_req: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  let method = "upi";
+  try {
+    const body = await req.json();
+    if (body?.method === "cash") method = "cash";
+  } catch {
+    /* no body — that's fine, the counter screens POST empty */
+  }
   const db = getDb();
   const order = await db.getOrder(Number(id));
   if (!order) return NextResponse.json({ error: "Order not found" }, { status: 404 });
@@ -20,8 +31,10 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   }
   const updated = await db.updateOrder(Number(id), {
     status: "paid",
-    payment_method: "upi",
+    payment_method: method,
     upi_ref: "confirmed at counter",
   });
-  return NextResponse.json({ order: updated, code: orderCode(Number(id)) });
+  if (!updated) return NextResponse.json({ error: "Order not found" }, { status: 404 });
+  const { access_code, ...safe } = updated;
+  return NextResponse.json({ order: safe, code: orderCode(Number(id)) });
 }

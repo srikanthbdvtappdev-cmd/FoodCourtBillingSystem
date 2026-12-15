@@ -14,6 +14,13 @@ html {
   font-size: 17px; /* tablet-friendly base size */
 }
 
+/* phones (up to 480px): pull the tablet-tuned root back to the web default
+   so rem-based paddings/gaps don't bloat narrow portrait screens.
+   Tablets (533px+) and laptops keep the 17px tablet size untouched. */
+@media (max-width: 480px) {
+  html { font-size: 16px; }
+}
+
 body {
   font-family: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
   @apply text-stone-900 antialiased;
@@ -171,6 +178,11 @@ body {
 #print-bills { display: none; }
 #print-bills .pb-c { text-align: center; }
 #print-bills .pb-b { font-weight: 700; }
+/* the calling number — the one thing every counter reads first */
+#print-bills .pb-token {
+  text-align: center; font-weight: 800; font-size: 17pt;
+  letter-spacing: 2px; margin: 1.5mm 0; border: 1px dashed #000; padding: 1mm 0;
+}
 #print-bills .pb-hr { border-top: 1px dashed #000; margin: 2mm 0; }
 #print-bills .pb-row { display: flex; justify-content: space-between; gap: 6px; }
 #print-bills .pb-note { font-size: 9pt; }
