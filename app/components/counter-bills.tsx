@@ -46,6 +46,8 @@ export interface BillableOrder {
   payment_method: string | null;
   customer?: string | null;
   note?: string | null;
+  /** Stall-shared calling number — printed BIG on every slip. */
+  token?: number | null;
 }
 
 /** Group order lines by stall, keeping the order items were said in. */
@@ -81,11 +83,15 @@ export function BillSlip(props: {
   method: string | null;
   customer?: string | null;
   note?: string | null;
+  token?: number | null;
 }) {
   return (
     <div className="pb">
       <div className="pb-c pb-b">{props.hotel}</div>
       <div className="pb-c">{props.code} · {props.title}</div>
+      {props.token != null ? (
+        <div className="pb-token">TOKEN&nbsp;{props.token}</div>
+      ) : null}
       <div className="pb-c pb-b">{props.stall ? `COUNTER: ${props.stall}` : "CUSTOMER COPY"}</div>
       <div className="pb-c">{props.dateStr}</div>
       {props.customer || props.note ? <div className="pb-hr" /> : null}
@@ -213,6 +219,7 @@ export function useCounterBillPrint(order: BillableOrder | null, hotelName: stri
               method={order.payment_method}
               customer={order.customer ?? null}
               note={order.note ?? null}
+              token={order.token ?? null}
             />
           ))}
         </div>,

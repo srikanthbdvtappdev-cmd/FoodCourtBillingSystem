@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/lib/db";
 import { readSession } from "@/lib/auth";
-import type { OrderLine, OrderStatus } from "@/lib/types";
+import type { OrderLine, OrderSource, OrderStatus } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +11,7 @@ interface Body {
   note?: string | null;
   payment_method?: string | null;
   status?: "awaiting_payment" | "paid";
+  source?: OrderSource;
 }
 
 /**
@@ -53,11 +54,14 @@ export async function POST(req: Request) {
 
   const total = orderLines.reduce((s, l) => s + l.price * l.qty, 0);
   const status: OrderStatus = body.status === "paid" ? "paid" : "awaiting_payment";
+  const source: OrderSource =
+    body.source === "voice" ? "voice" : body.source === "customer" ? "customer" : "counter";
 
   const order = await db.createOrder({
     items: orderLines, total, status,
     customer: body.customer ?? null, note: body.note ?? null,
     payment_method: body.payment_method ?? "upi",
+    source,
   });
 
   return NextResponse.json({ order }, { status: 201 });

@@ -1,9 +1,10 @@
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { istDay } from "./ist";
 import type {
   AdminUser, CreateOrderInput, ItemInput, MenuItem, Order, OrderLine,
-  OrderStatus, Stall, StallInput,
+  OrderSource, OrderStatus, Stall, StallInput,
 } from "./types";
 
 /** Order row shaped for the cloud backup push (ids and timestamps preserved). */
@@ -37,6 +38,18 @@ export class SqliteAdapter {
     const cols = this.db.prepare("PRAGMA table_info(orders)").all() as any[];
     if (!cols.some((c) => c.name === "synced_at")) {
       this.db.exec("ALTER TABLE orders ADD COLUMN synced_at TEXT");
+    }
+    if (!cols.some((c) => c.name === "token")) {
+      this.db.exec("ALTER TABLE orders ADD COLUMN token INTEGER");
+    }
+    if (!cols.some((c) => c.name === "source")) {
+      this.db.exec("ALTER TABLE orders ADD COLUMN source TEXT NOT NULL DEFAULT 'counter'");
+    }
+    if (!cols.some((c) => c.name === "access_code")) {
+      this.db.exec("ALTER TABLE orders ADD COLUMN access_code TEXT");
+    }
+    if (!cols.some((c) => c.name === "claimed_paid_at")) {
+      this.db.exec("ALTER TABLE orders ADD COLUMN claimed_paid_at TEXT");
     }
     this.db.exec("CREATE INDEX IF NOT EXISTS idx_orders_synced ON orders(synced_at)");
   }
@@ -113,23 +126,37 @@ export class SqliteAdapter {
   // ---------- orders ----------
   async createOrder(input: CreateOrderInput): Promise<Order> {
     const created = input.created_at ?? new Date().toISOString();
+    // calling token: one sequence per IST day, REAL orders only (demo history
+    // never consumes numbers, so the first customer of the day is token 1)
+    const token = input.is_demo ? null : this.bumpToken(istDay(created));
     const info = this.db.prepare(
-      "INSERT INTO orders (status, total, items, customer, note, payment_method, upi_ref, is_demo, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)"
+      "INSERT INTO orders (status, total, items, customer, note, payment_method, upi_ref, is_demo, created_at, updated_at, token, source, access_code, claimed_paid_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
     ).run(
       input.status ?? "awaiting_payment", input.total, JSON.stringify(input.items),
       input.customer ?? null, input.note ?? null, input.payment_method ?? null, input.upi_ref ?? null,
-      input.is_demo ? 1 : 0, created, created
+      input.is_demo ? 1 : 0, created, created,
+      token, input.source ?? "counter", input.access_code ?? null, input.claimed_paid_at ?? null
     );
     return this.mapOrder(this.db.prepare("SELECT * FROM orders WHERE id = ?").get(Number(info.lastInsertRowid)) as any);
   }
 
-  async listOrders(filter: { from?: string; to?: string; status?: OrderStatus; is_demo?: boolean } = {}): Promise<Order[]> {
+  /** Atomically take the next calling token for an IST day (single statement upsert). */
+  private bumpToken(day: string): number {
+    const row = this.db.prepare(
+      "INSERT INTO token_counter (day, last) VALUES (?, 1) " +
+        "ON CONFLICT(day) DO UPDATE SET last = last + 1 RETURNING last"
+    ).get(day) as any;
+    return Number(row.last);
+  }
+
+  async listOrders(filter: { from?: string; to?: string; status?: OrderStatus; is_demo?: boolean; source?: OrderSource } = {}): Promise<Order[]> {
     let sql = "SELECT * FROM orders WHERE 1=1";
     const args: any[] = [];
     if (filter.from) { sql += " AND created_at >= ?"; args.push(filter.from); }
     if (filter.to) { sql += " AND created_at < ?"; args.push(filter.to); }
     if (filter.status) { sql += " AND status = ?"; args.push(filter.status); }
     if (filter.is_demo !== undefined) { sql += " AND is_demo = ?"; args.push(filter.is_demo ? 1 : 0); }
+    if (filter.source) { sql += " AND source = ?"; args.push(filter.source); }
     sql += " ORDER BY created_at DESC, id DESC";
     return (this.db.prepare(sql).all(...args) as any[]).map((r) => this.mapOrder(r));
   }
@@ -139,14 +166,16 @@ export class SqliteAdapter {
     return row ? this.mapOrder(row) : undefined;
   }
 
-  async updateOrder(id: number, patch: { status?: OrderStatus; payment_method?: string | null; upi_ref?: string | null; customer?: string | null; note?: string | null }): Promise<Order | undefined> {
+  async updateOrder(id: number, patch: { status?: OrderStatus; payment_method?: string | null; upi_ref?: string | null; customer?: string | null; note?: string | null; claimed_paid_at?: string | null }): Promise<Order | undefined> {
     const cur = this.db.prepare("SELECT * FROM orders WHERE id = ?").get(id) as any;
     if (!cur) return undefined;
     this.db.prepare(
-      "UPDATE orders SET status=?, payment_method=?, upi_ref=?, customer=?, note=?, updated_at=? WHERE id=?"
+      "UPDATE orders SET status=?, payment_method=?, upi_ref=?, customer=?, note=?, claimed_paid_at=?, updated_at=? WHERE id=?"
     ).run(
       patch.status ?? cur.status, patch.payment_method ?? cur.payment_method, patch.upi_ref ?? cur.upi_ref,
-      patch.customer ?? cur.customer, patch.note ?? cur.note, new Date().toISOString(), id
+      patch.customer ?? cur.customer, patch.note ?? cur.note,
+      patch.claimed_paid_at !== undefined ? patch.claimed_paid_at : cur.claimed_paid_at ?? null,
+      new Date().toISOString(), id
     );
     return this.mapOrder(this.db.prepare("SELECT * FROM orders WHERE id = ?").get(id) as any);
   }
@@ -267,6 +296,8 @@ export class SqliteAdapter {
       id: r.id, status: r.status, total: r.total, items: JSON.parse(r.items) as OrderLine[],
       customer: r.customer ?? null, note: r.note ?? null, payment_method: r.payment_method ?? null,
       upi_ref: r.upi_ref ?? null, is_demo: !!r.is_demo, created_at: this.iso(r.created_at),
+      token: r.token ?? null, source: (r.source ?? "counter") as Order["source"],
+      access_code: r.access_code ?? null, claimed_paid_at: r.claimed_paid_at ?? null,
     };
   }
   private mapSyncRow(r: any): SyncOrderRow {

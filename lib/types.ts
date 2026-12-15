@@ -4,6 +4,9 @@ export type { FoodType };
 
 export type OrderStatus = "awaiting_payment" | "paid" | "preparing" | "completed" | "cancelled";
 
+/** Where an order was placed — used by the counter feed and reports. */
+export type OrderSource = "counter" | "voice" | "customer";
+
 export interface Stall {
   id: number;
   name: string;
@@ -51,6 +54,15 @@ export interface Order {
   upi_ref: string | null;
   is_demo: boolean;
   created_at: string; // ISO
+  /** Stall-shared calling number, sequential per IST day (null on demo rows). */
+  token: number | null;
+  source: OrderSource;
+  /** Random secret issued to phone orders so the customer can reopen their
+   *  order without login. Never shown to staff; stripped from public GETs. */
+  access_code: string | null;
+  /** When the customer tapped "I've paid" on their phone (unverified claim —
+   *  the owner confirms at the counter before printing). */
+  claimed_paid_at: string | null;
 }
 
 export interface AdminUser {
@@ -69,6 +81,9 @@ export interface CreateOrderInput {
   upi_ref?: string | null;
   is_demo?: boolean;
   created_at?: string; // ISO — allows backdated demo history
+  source?: OrderSource;
+  access_code?: string | null;
+  claimed_paid_at?: string | null;
 }
 
 export interface ItemInput {

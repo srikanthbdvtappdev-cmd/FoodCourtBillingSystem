@@ -12,7 +12,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const db = getDb();
   const order = await db.getOrder(Number(id));
   if (!order) return NextResponse.json({ error: "Order not found" }, { status: 404 });
-  return NextResponse.json({ order, code: orderCode(order.id) });
+  const { access_code, ...safe } = order;
+  return NextResponse.json({ order: safe, code: orderCode(order.id) });
 }
 
 /** PATCH /api/orders/[id] — admin: advance status / record payment. */
@@ -38,5 +39,6 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     payment_method: body.status === "paid" ? "upi" : undefined,
   });
   if (!order) return NextResponse.json({ error: "Order not found" }, { status: 404 });
-  return NextResponse.json({ order, code: orderCode(order.id) });
+  const { access_code, ...safe } = order;
+  return NextResponse.json({ order: safe, code: orderCode(order.id) });
 }
