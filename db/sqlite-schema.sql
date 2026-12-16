@@ -34,12 +34,23 @@ CREATE TABLE IF NOT EXISTS orders (
   is_demo INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-  synced_at TEXT                  -- set when the row is safely in the cloud backup
+  synced_at TEXT,                 -- set when the row is safely in the cloud backup
+  token INTEGER,                  -- stall-shared calling number, per IST day (real orders only)
+  source TEXT NOT NULL DEFAULT 'counter' CHECK (source IN ('counter','voice','customer')),
+  access_code TEXT,               -- phone-order secret so the customer can reopen it
+  claimed_paid_at TEXT            -- customer tapped "I've paid" (unverified)
 );
 CREATE INDEX IF NOT EXISTS idx_orders_created ON orders(created_at);
 CREATE INDEX IF NOT EXISTS idx_orders_demo ON orders(is_demo);
 -- (idx_orders_synced is created by the runtime migration in lib/sqlite-adapter.ts,
 --  after the synced_at column is guaranteed to exist on old databases)
+
+-- calling-token sequence: one row per IST day, bumped atomically on every
+-- REAL order (demo rows never consume numbers)
+CREATE TABLE IF NOT EXISTS token_counter (
+  day TEXT PRIMARY KEY,
+  last INTEGER NOT NULL
+);
 
 -- history of sync/backup/cleanup runs (shown in Admin → Backup)
 CREATE TABLE IF NOT EXISTS sync_log (

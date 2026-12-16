@@ -59,24 +59,26 @@ export default function AdminApp() {
   return (
     <div className="min-h-dvh bg-stone-100">
       <header className="sticky top-0 z-30 border-b border-stone-200 bg-white">
-        <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-3">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3 px-4 py-3 max-[480px]:gap-2 max-[480px]:px-3 max-[480px]:py-2">
           <span className="grid h-10 w-10 place-items-center rounded-2xl bg-stone-900 text-lg text-white">🔐</span>
-          <div className="flex-1">
-            <div className="text-lg font-extrabold leading-tight">Admin · C3L Food Court</div>
+          <div className="flex-1 min-w-0">
+            <div className="truncate text-lg font-extrabold leading-tight">Admin · C3L Food Court</div>
             <div className="text-[11px] font-semibold uppercase tracking-wider text-stone-400">Signed in as {username}</div>
           </div>
-          <a href="/" className="btn-ghost !min-h-[44px] !px-4 !text-sm">🍽️ Ordering screen</a>
+          <a href="/counter" className="btn-ghost shrink-0 !min-h-[44px] !px-3 !text-sm" title="Live phone orders — keep open at the counter">🧾 Counter</a>
+          <a href="/qr" target="_blank" className="btn-ghost shrink-0 !min-h-[44px] !px-3 !text-sm" title="Print the customer ordering QR poster">📱 QR poster</a>
+          <a href="/" className="btn-ghost shrink-0 !min-h-[44px] !px-4 !text-sm">🍽️ Ordering screen</a>
           <button
             onClick={async () => {
               await fetch("/api/auth/logout", { method: "POST" });
               setUsername(null);
             }}
-            className="btn-ghost !min-h-[44px] !px-4 !text-sm"
+            className="btn-ghost shrink-0 !min-h-[44px] !px-4 !text-sm"
           >
             Log out
           </button>
         </div>
-        <div className="mx-auto flex max-w-7xl gap-1.5 overflow-x-auto no-scrollbar px-4 pb-2.5">
+        <div className="mx-auto flex max-w-7xl gap-1.5 overflow-x-auto no-scrollbar px-4 pb-2.5 max-[480px]:px-3">
           {TABS.map((t) => (
             <button
               key={t.id}
@@ -89,7 +91,7 @@ export default function AdminApp() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl px-4 py-4">
+      <main className="mx-auto max-w-7xl px-4 py-4 max-[480px]:px-3">
         {tab === "overview" ? <Overview flash={flash} /> : null}
         {tab === "insights" ? <Insights flash={flash} /> : null}
         {tab === "orders" ? <OrdersTab flash={flash} /> : null}

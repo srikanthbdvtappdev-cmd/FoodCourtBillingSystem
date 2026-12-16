@@ -209,7 +209,7 @@ export const REDACTED_ITEMS: { stall: string; price: number | null; note: string
 
 export const DEFAULT_SETTINGS: Record<string, string> = {
   hotel_name: "C3L Food Court",
-  upi_id: "c3lfoodcourt@upi", // placeholder — owner sets the real UPI ID in Admin → Settings
+  upi_id: "srikanthbdvt@ybl", // owner's UPI ID (editable in Admin → Settings)
   upi_payee_name: "C3L Food Court",
   currency: "INR",
 };

@@ -1,7 +1,8 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { istDay } from "./ist";
 import type {
   AdminUser, CreateOrderInput, ItemInput, MenuItem, Order, OrderLine,
-  OrderStatus, Stall, StallInput,
+  OrderSource, OrderStatus, Stall, StallInput,
 } from "./types";
 
 /**
@@ -95,6 +96,15 @@ export class SupabaseAdapter {
 
   // ---------- orders ----------
   async createOrder(input: CreateOrderInput): Promise<Order> {
+    // calling token: one sequence per IST day, REAL orders only. Bumped
+    // server-side by the next_daily_token() Postgres function (atomic).
+    let token: number | null = null;
+    if (!input.is_demo) {
+      const day = istDay(input.created_at ?? new Date().toISOString());
+      const { data, error } = await this.sb.rpc("next_daily_token", { p_day: day });
+      if (error) throw error;
+      token = Number(data);
+    }
     const { data, error } = await this.sb.from("orders").insert({
       status: input.status ?? "awaiting_payment",
       total: input.total,
@@ -105,17 +115,22 @@ export class SupabaseAdapter {
       upi_ref: input.upi_ref ?? null,
       is_demo: !!input.is_demo,
       created_at: input.created_at ?? new Date().toISOString(),
+      token,
+      source: input.source ?? "counter",
+      access_code: input.access_code ?? null,
+      claimed_paid_at: input.claimed_paid_at ?? null,
     }).select().single();
     if (error) throw error;
     return this.mapOrder(data);
   }
 
-  async listOrders(filter: { from?: string; to?: string; status?: OrderStatus; is_demo?: boolean } = {}): Promise<Order[]> {
+  async listOrders(filter: { from?: string; to?: string; status?: OrderStatus; is_demo?: boolean; source?: OrderSource } = {}): Promise<Order[]> {
     let q = this.sb.from("orders").select("*").order("created_at", { ascending: false }).order("id", { ascending: false });
     if (filter.from) q = q.gte("created_at", filter.from);
     if (filter.to) q = q.lt("created_at", filter.to);
     if (filter.status) q = q.eq("status", filter.status);
     if (filter.is_demo !== undefined) q = q.eq("is_demo", filter.is_demo);
+    if (filter.source) q = q.eq("source", filter.source);
     const { data, error } = await q;
     if (error) throw error;
     return (data ?? []).map((r: any) => this.mapOrder(r));
@@ -127,13 +142,14 @@ export class SupabaseAdapter {
     return data ? this.mapOrder(data) : undefined;
   }
 
-  async updateOrder(id: number, patch: { status?: OrderStatus; payment_method?: string | null; upi_ref?: string | null; customer?: string | null; note?: string | null }): Promise<Order | undefined> {
+  async updateOrder(id: number, patch: { status?: OrderStatus; payment_method?: string | null; upi_ref?: string | null; customer?: string | null; note?: string | null; claimed_paid_at?: string | null }): Promise<Order | undefined> {
     const p: Record<string, unknown> = { updated_at: new Date().toISOString() };
     if (patch.status !== undefined) p.status = patch.status;
     if (patch.payment_method !== undefined) p.payment_method = patch.payment_method;
     if (patch.upi_ref !== undefined) p.upi_ref = patch.upi_ref;
     if (patch.customer !== undefined) p.customer = patch.customer;
     if (patch.note !== undefined) p.note = patch.note;
+    if (patch.claimed_paid_at !== undefined) p.claimed_paid_at = patch.claimed_paid_at;
     const { data, error } = await this.sb.from("orders").update(p).eq("id", id).select().maybeSingle();
     if (error) throw error;
     return data ? this.mapOrder(data) : undefined;
@@ -191,6 +207,8 @@ export class SupabaseAdapter {
       id: r.id, status: r.status, total: r.total, items: (r.items ?? []) as OrderLine[],
       customer: r.customer ?? null, note: r.note ?? null, payment_method: r.payment_method ?? null,
       upi_ref: r.upi_ref ?? null, is_demo: !!r.is_demo, created_at: r.created_at,
+      token: r.token ?? null, source: (r.source ?? "counter") as Order["source"],
+      access_code: r.access_code ?? null, claimed_paid_at: r.claimed_paid_at ?? null,
     };
   }
 }

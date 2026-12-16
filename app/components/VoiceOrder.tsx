@@ -24,6 +24,7 @@ interface PlacedOrder {
   note: string | null;
   created_at: string;
   items: BillLine[];
+  token: number | null;
 }
 
 /**
@@ -441,6 +442,7 @@ export default function VoiceOrder() {
           note: note.trim() || null,
           payment_method: method,
           status,
+          source: "voice",
         }),
       });
       const data = await res.json();
@@ -522,7 +524,7 @@ export default function VoiceOrder() {
     <div className={step === "listen" ? "flex h-screen supports-[height:100dvh]:h-dvh flex-col overflow-hidden" : "min-h-dvh"}>
       <header className="sticky top-0 z-30 shrink-0 border-b border-stone-200/70 bg-white/90 backdrop-blur-xl">
         <div className="h-1.5 bg-gradient-to-r from-rose-600 via-orange-500 to-amber-400" />
-        <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-3">
+        <div className="mx-auto flex max-w-3xl items-center gap-3 px-4 py-3 max-[480px]:gap-2 max-[480px]:px-3 max-[480px]:py-2">
           <Link href="/" className="grid h-8 w-8 place-items-center rounded-2xl bg-gradient-to-br from-stone-800 to-stone-900 text-[15px] text-white shadow-md transition-transform active:scale-95">←</Link>
           <div>
             <div className="text-[13.5px] font-extrabold leading-tight">🎙️ Counter voice order</div>
@@ -542,19 +544,19 @@ export default function VoiceOrder() {
         <>
           {/* LEFT: the mic rail — all input controls in minimum space.
               RIGHT: the order list — most of the screen, always visible. */}
-          <div className="flex min-h-0 flex-1 flex-row">
+          <div className="flex min-h-0 flex-1 flex-row max-[480px]:flex-col">
 
             {/* ---------- LEFT RAIL — mic + type box, as narrow as usable.
                  Side-by-side in BOTH orientations: portrait tablets are
                  narrower than the md: breakpoint, so the rail is fixed-width
                  at every size (w-48 portrait → w-60 landscape). ---------- */}
-            <div className="flex min-h-0 w-48 flex-none flex-col gap-2.5 border-r border-stone-200 bg-stone-50/60 p-2.5 md:w-60">
+            <div className="flex min-h-0 w-48 flex-none flex-col gap-2.5 border-r border-stone-200 bg-stone-50/60 p-2.5 md:w-60 max-[480px]:w-full max-[480px]:border-r-0 max-[480px]:border-b">
 
               {/* menu search — FIRST thing in the rail, pinned at the top.
                   Live autocomplete; the picker opens to the RIGHT, over the
                   list, so the narrow rail never clips it. */}
-              <div className="shrink-0">
-                <div className="relative">
+              <div className="shrink-0 max-[480px]:flex max-[480px]:items-center max-[480px]:gap-1.5">
+                <div className="relative max-[480px]:flex-1">
                   <input
                     ref={typeInputRef}
                     value={typed}
@@ -562,10 +564,10 @@ export default function VoiceOrder() {
                     onKeyDown={onTypeKeyDown}
                     onBlur={() => setTimeout(() => setSugOpen(false), 150)}
                     placeholder="Search — 2 masala puri"
-                    className="w-full rounded-2xl border border-stone-200 bg-white px-3 py-2.5 text-[12.5px] outline-none focus:border-rose-400 focus:ring-4 focus:ring-rose-100"
+                    className="w-full rounded-2xl border border-stone-200 bg-white px-3 py-2.5 text-[12.5px] outline-none focus:border-rose-400 focus:ring-4 focus:ring-rose-100 max-[480px]:flex-1"
                   />
                   {sugOpen && suggestions.length ? (
-                    <div className="absolute top-0 left-full z-30 ml-2 w-72 max-w-[calc(100vw-13.5rem)] overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-xl md:w-80 md:max-w-[calc(100vw-17.5rem)]">
+                    <div className="absolute top-0 left-full z-30 ml-2 w-72 max-w-[calc(100vw-13.5rem)] overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-xl md:w-80 md:max-w-[calc(100vw-17.5rem)] max-[480px]:left-0 max-[480px]:top-full max-[480px]:ml-0 max-[480px]:w-full max-[480px]:max-w-none">
                       {suggestions.map((s, i) => (
                         <button
                           key={s.item.id}
@@ -590,11 +592,11 @@ export default function VoiceOrder() {
                     </div>
                   ) : null}
                 </div>
-                <button onClick={applyTyped} className="btn-dark mt-1.5 w-full !min-h-[38px] !text-[12px]">Add ⏎</button>
+                <button onClick={applyTyped} className="btn-dark mt-1.5 w-full !min-h-[38px] !text-[12px] max-[480px]:mt-0 max-[480px]:w-auto whitespace-nowrap">Add ⏎</button>
               </div>
 
               {/* mic — compact and centered; the button IS the control */}
-              <div className="card shrink-0 flex flex-col items-center gap-2 p-3 text-center">
+              <div className="card shrink-0 flex flex-col items-center gap-2 p-3 text-center max-[480px]:flex-row max-[480px]:items-center max-[480px]:gap-3 max-[480px]:text-left">
                 <button
                   onClick={() => {
                     if (!supported) {
@@ -604,7 +606,7 @@ export default function VoiceOrder() {
                     if (listening) stopListening();
                     else startListening();
                   }}
-                  className={`grid h-16 w-16 shrink-0 place-items-center rounded-full text-[26px] transition-all ${
+                  className={`grid h-16 w-16 shrink-0 place-items-center rounded-full text-[26px] transition-all max-[480px]:h-14 max-[480px]:w-14 ${
                     !supported
                       ? "bg-stone-200 text-stone-400"
                       : listening
@@ -614,7 +616,7 @@ export default function VoiceOrder() {
                 >
                   {listening ? "🔊" : "🎙️"}
                 </button>
-                <div className="w-full">
+                <div className="w-full max-[480px]:w-auto max-[480px]:flex-1">
                   <div className="text-[12px] font-extrabold leading-tight text-stone-900">
                     {!supported ? "Mic unavailable" : listening ? "Listening…" : "Tap, then repeat the order"}
                   </div>
@@ -636,7 +638,7 @@ export default function VoiceOrder() {
 
               {/* banners + heard + not-recognised chips — this middle part
                   scrolls only if it overflows; mic and type box stay put */}
-              <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain">
+              <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain max-[480px]:flex-none max-[480px]:max-h-44">
                 {micErr ? (
                   <div className="shrink-0 rounded-2xl bg-rose-50 px-3 py-2.5 text-[10px] leading-snug font-semibold text-rose-700">
                     {micErr}
@@ -853,6 +855,9 @@ export default function VoiceOrder() {
         {step === "qr" && order && qr ? (
           <div className="card p-6 text-center">
             <div className="text-[11px] font-bold uppercase tracking-wider text-stone-400">Order {orderCode(order.id)}</div>
+            {order.token != null ? (
+              <div className="mt-1 text-[13px] font-extrabold uppercase tracking-[3px] text-rose-600">Token {order.token}</div>
+            ) : null}
             <div className="my-1 text-[27.5px] font-extrabold tabular-nums text-stone-900">{inr(order.total)}</div>
             <div className="mb-4 text-[11px] text-stone-500">Customer scans with any UPI app</div>
             <div className="mx-auto w-fit rounded-3xl border-4 border-stone-900 bg-white p-3 shadow-xl">
@@ -876,6 +881,9 @@ export default function VoiceOrder() {
             <div className="no-print mb-4 text-center">
               <div className="text-[34px]">🎉</div>
               <div className="text-[15px] font-extrabold text-stone-900">Order {orderCode(order.id)} placed</div>
+              {order.token != null ? (
+                <div className="mt-1 text-[15px] font-extrabold uppercase tracking-[3px] text-rose-600">Token {order.token} — call this number</div>
+              ) : null}
               <div className="text-[11px] text-stone-500">
                 {new Date(order.created_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })} · {order.payment_method === "cash" ? "Cash" : "UPI"} ·{" "}
                 {counterBills.length} counter bill{counterBills.length > 1 ? "s" : ""} + customer copy

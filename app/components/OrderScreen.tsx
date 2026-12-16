@@ -63,7 +63,7 @@ export default function OrderScreen() {
   // payment flow state
   const [step, setStep] = useState<"cart" | "confirm" | "qr" | "receipt">("cart");
   const [busy, setBusy] = useState(false);
-  const [order, setOrder] = useState<{ id: number; total: number; status: string; items: { item_id: number; name: string; qty: number; price: number; stall_name: string }[]; created_at: string; payment_method: string | null; customer: string | null; note: string | null } | null>(null);
+  const [order, setOrder] = useState<{ id: number; total: number; status: string; items: { item_id: number; name: string; qty: number; price: number; stall_name: string }[]; created_at: string; payment_method: string | null; customer: string | null; note: string | null; token: number | null } | null>(null);
   const [qr, setQr] = useState<{ dataUrl: string; upiUrl: string; upiId: string; payee: string } | null>(null);
   const [customer, setCustomer] = useState("");
   const [note, setNote] = useState("");
@@ -250,22 +250,22 @@ export default function OrderScreen() {
       {/* ---------- header ---------- */}
       <header className="sticky top-0 z-30 border-b border-stone-200/70 bg-white/90 backdrop-blur-xl">
         <div className="h-1.5 bg-gradient-to-r from-rose-600 via-orange-500 to-amber-400" />
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3 px-4 py-3">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3 px-4 py-3 max-[480px]:gap-2 max-[480px]:px-3 max-[480px]:py-2">
           <Link href="/" className="flex items-center gap-2.5 transition-transform active:scale-95">
             <span className="grid h-8 w-8 place-items-center rounded-2xl bg-gradient-to-br from-rose-600 to-orange-500 text-[17px] text-white shadow-lg shadow-rose-600/30">🍽️</span>
             <span>
               <span className="block text-[13.5px] font-extrabold leading-tight text-stone-900">{boot.settings.hotel_name}</span>
-              <span className="block text-[10.5px] font-semibold uppercase tracking-wider text-stone-400">Menu · Staff voice · UPI</span>
+              <span className="block text-[10.5px] font-semibold uppercase tracking-wider text-stone-400 max-[480px]:hidden">Menu · Staff voice · UPI</span>
             </span>
           </Link>
 
-          <div className="order-3 w-full sm:order-2 sm:w-auto sm:flex-1">
+          <div className="order-3 w-full max-[480px]:order-2 sm:order-2 sm:w-auto sm:flex-1">
             <div className="relative">
               <input
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 placeholder="Search 100+ items — try “puri”, “pancake”, “biryani”…"
-                className="w-full rounded-full border border-stone-200 bg-stone-50 py-2.5 pl-9 pr-8 text-[13.5px] outline-none transition focus:border-rose-400 focus:bg-white focus:ring-4 focus:ring-rose-100"
+                className="w-full rounded-full border border-stone-200 bg-stone-50 py-2.5 pl-9 pr-8 text-[13.5px] outline-none transition focus:border-rose-400 focus:bg-white focus:ring-4 focus:ring-rose-100 max-[480px]:py-2"
               />
               <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[15px] text-stone-400">🔍</span>
               {q ? (
@@ -274,10 +274,17 @@ export default function OrderScreen() {
             </div>
           </div>
 
-          <div className="order-2 ml-auto flex items-center gap-2 sm:order-3">
-            <Link href="/voice" title="Owner / incharge repeats the customer's order" className="btn-dark !min-h-[40px] !px-4 !text-[12.5px]">
-              <span className="text-[15px]">🎙️</span> Counter voice
-            </Link>
+          {/* mic — its own full-width row BELOW the search bar on phones;
+              inline to the right of the search bar on tablets and laptops */}
+          <Link
+            href="/voice"
+            title="Owner / incharge repeats the customer's order"
+            className="btn-dark order-1 ml-auto !min-h-[40px] !px-4 !text-[12.5px] max-[480px]:order-3 max-[480px]:ml-0 max-[480px]:w-full max-[480px]:!min-h-[46px] sm:order-3"
+          >
+            <span className="text-[15px]">🎙️</span><span>Counter voice</span>
+          </Link>
+
+          <div className="order-2 flex items-center gap-2 max-[480px]:order-1 max-[480px]:ml-auto sm:order-4">
             <button
               onClick={() => { setStep("cart"); setCartOpen(true); }}
               className="btn-primary relative !min-h-[40px] !px-4 !text-[12.5px]"
@@ -295,7 +302,7 @@ export default function OrderScreen() {
         </div>
 
         {/* filters — big thumb-friendly chips with live item counts */}
-        <div className="mx-auto flex max-w-7xl items-center gap-2 overflow-x-auto no-scrollbar px-4 pb-3">
+        <div className="mx-auto flex max-w-7xl items-center gap-2 overflow-x-auto no-scrollbar px-4 pb-3 max-[480px]:px-3 max-[480px]:pb-2">
           <button
             onClick={() => setFavOnly((v) => !v)}
             className={`chip shrink-0 !py-1.5 !text-[12.5px] ${favOnly ? "chip-on" : "chip-off"}`}
@@ -323,7 +330,7 @@ export default function OrderScreen() {
       </header>
 
       {/* ---------- item grid ---------- */}
-      <main className="mx-auto max-w-7xl px-4 pt-4">
+      <main className="mx-auto max-w-7xl px-4 pt-4 max-[480px]:px-3">
         {filtered.length === 0 ? (
           favOnly && favCount === 0 ? (
             <EmptyState
@@ -345,7 +352,7 @@ export default function OrderScreen() {
               {favOnly ? " in favorites" : ""}
               {q ? ` for “${q}”` : ""}
             </div>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:gap-4 lg:grid-cols-4 xl:grid-cols-5">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:gap-4 lg:grid-cols-4 xl:grid-cols-5 max-[480px]:gap-2.5">
               {filtered.map((i, ix) => {
                 const qty = cart[i.id] ?? 0;
                 const img = foodImageFor(i.name);
@@ -358,7 +365,7 @@ export default function OrderScreen() {
                     }`}
                   >
                     {/* photo — tapping the picture adds the item (biggest target on the card) */}
-                    <button onClick={() => addItem(i.id, 1)} className="relative block w-full overflow-hidden bg-stone-100" style={{ aspectRatio: "2.2/1" }} aria-label={`Add ${i.name}`}>
+                    <button onClick={() => addItem(i.id, 1)} className="relative block w-full overflow-hidden bg-stone-100 aspect-[2.2/1] max-[480px]:aspect-[1.8/1]" aria-label={`Add ${i.name}`}>
                       {img ? (
                         <FoodPhoto src={img} alt={i.name} emoji={i.stall_emoji ?? "🍽️"} />
                       ) : (
@@ -385,7 +392,7 @@ export default function OrderScreen() {
                       {favs[i.id] ? "★" : "☆"}
                     </button>
                     {/* name + add */}
-                    <div className="flex flex-1 flex-col gap-2 p-3">
+                    <div className="flex flex-1 flex-col gap-2 p-3 max-[480px]:p-2.5">
                       <button onClick={() => addItem(i.id, 1)} className="flex-1 text-left">
                         <div className="text-[12.5px] font-bold leading-snug text-stone-900">{i.name}</div>
                         <div className="mt-0.5 text-[10.5px] font-medium text-stone-500">{i.stall_name} · {i.category}</div>
@@ -501,6 +508,9 @@ export default function OrderScreen() {
             {step === "qr" && order && qr ? (
               <div className="flex-1 overflow-y-auto p-5 text-center">
                 <div className="text-[11px] font-bold uppercase tracking-wider text-stone-400">Order {orderCode(order.id)}</div>
+                {order.token != null ? (
+                  <div className="mt-1 text-[13px] font-extrabold uppercase tracking-[3px] text-rose-600">Token {order.token}</div>
+                ) : null}
                 <div className="my-1 text-[27.5px] font-extrabold tabular-nums text-stone-900">{inr(order.total)}</div>
                 <div className="mb-4 text-[11px] text-stone-500">Scan with any UPI app</div>
                 <div className="mx-auto w-fit rounded-3xl border-4 border-stone-900 bg-white p-3 shadow-xl">
@@ -524,6 +534,9 @@ export default function OrderScreen() {
                 <div className="mb-4 text-center">
                   <div className="text-[34px]">🎉</div>
                   <div className="text-[15px] font-extrabold text-stone-900">Order {orderCode(order.id)} placed</div>
+                  {order.token != null ? (
+                    <div className="mt-1 text-[15px] font-extrabold uppercase tracking-[3px] text-rose-600">Token {order.token} — wait for this number</div>
+                  ) : null}
                   <div className="text-[11px] text-stone-500">
                     {new Date(order.created_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })} · {order.payment_method === "cash" ? "Cash" : "UPI"} ·{" "}
                     {counterBills.length} counter bill{counterBills.length > 1 ? "s" : ""} + customer copy
@@ -591,8 +604,8 @@ export default function OrderScreen() {
 
       {/* ---------- sticky quick-pay bar (speed lane) ---------- */}
       {cartCount > 0 && !cartOpen ? (
-        <div className="fixed inset-x-0 bottom-0 z-30 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-8 [background:linear-gradient(to_top,rgba(28,25,23,0.12),transparent)]">
-          <div className="mx-auto flex max-w-7xl items-center gap-2 rounded-[26px] bg-gradient-to-r from-stone-900 to-stone-800 p-3 text-white shadow-2xl shadow-stone-900/30">
+        <div className="fixed inset-x-0 bottom-0 z-30 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-8 [background:linear-gradient(to_top,rgba(28,25,23,0.12),transparent)] max-[480px]:px-2">
+          <div className="mx-auto flex max-w-7xl items-center gap-2 rounded-[26px] bg-gradient-to-r from-stone-900 to-stone-800 p-3 text-white shadow-2xl shadow-stone-900/30 max-[480px]:p-2">
             <button onClick={() => { setStep("cart"); setCartOpen(true); }} className="flex min-h-[48px] flex-1 items-center gap-3 rounded-[20px] px-2 text-left transition active:scale-[0.98]">
               <span className="relative grid h-8 w-8 place-items-center rounded-2xl bg-white/10 text-[15px]">
                 🛒
